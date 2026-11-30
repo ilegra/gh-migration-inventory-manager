@@ -10,31 +10,34 @@ This document outlines key architectural principles and testing conventions to a
 
 ```
 src/gh_migration_inventory_manager/
-├── scrap.py                # Canonical domain models (Repository, Pipeline, Stack) & protocols (Scraper, ScraperProvider)
-├── converter.py            # Domain-to-inventory converters (RepositoryConverter, PipelineConverter)
+├── scrap.py                # Canonical domain models (Repository, Pipeline, TeamPermission, BranchPolicy, Stack) & protocols (Scraper, ScraperProvider, Authenticator)
+├── converter.py            # Domain-to-inventory converters (RepositoryConverter, PipelineConverter, TeamConverter, PolicyConverter)
+├── scrap_diff.py           # In-memory diff computation engine (RecordDiff, RepositoryDiffer, etc.)
 ├── <platform>_scrap.py     # Platform discovery adapters & transport clients (svn_scrap.py, jenkins_scrap.py, bitbucket_scrap.py, bitbucket_cloud_scrap.py)
-├── inventory.py            # Migration lifecycle orchestration (Inventory, PipelineInventory)
-├── google.py               # Inventory persistence backend (Google Sheets: Inventario & Workflows tabs)
+├── inventory.py            # Migration lifecycle orchestration (Inventory, PipelineInventory, TeamInventory, PolicyInventory, InventoryGraph)
+├── google.py               # Inventory persistence backend (Google Sheets: Inventario, Workflows, Topology, Policies tabs)
 └── cli.py                  # Unified CLI entrypoint and platform subcommands
 tests/
 ├── unit/                   # Fast, offline validation via client dependency injection
-└── integration/            # End-to-end verification against external environments (Docker SVN/Jenkins, Google Sheets)
+└── integration/            # End-to-end verification against external environments (Docker SVN/Jenkins/Bitbucket, Google Sheets)
 ```
 
 - **Core Architectural Strategy**:
-  - **Decoupled Source Discovery**: Scrapers act strictly as discovery adapters. They normalize external platform structures into standard domain instances (`Repository` for VCS, `Pipeline` for CI/CD) without awareness of the spreadsheet or migration tracking logic.
+  - **Decoupled Source Discovery**: Scrapers act strictly as discovery adapters. They normalize external platform structures into standard domain instances (`Repository` for VCS, `Pipeline` for CI/CD, `TeamPermission` for access/topology, `BranchPolicy` for branch protection) without awareness of the spreadsheet or migration tracking logic.
   - **Two-Tier Platform Design**: Each platform module separates raw communication from domain parsing:
     - *Transport Client*: Handles network protocol operations, raw payload retrieval, standard library retries/exponential backoff (`urllib3.util.Retry`), and authentication with the remote platform.
     - *Platform Scraper*: Traverses platform hierarchies (SVN repository trees or Jenkins folder hierarchies), resolves structural layouts or pipeline types (declarative, scripted, multibranch, freestyle), extracts SCM repository linkages, detects technology stacks, and normalizes items.
-  - **Dual Discovery Abstractions**:
-    - `RepositoryScraper(Scraper[Repository])`: Discovers source repositories from VCS platforms (SVN, GitLab, Bitbucket).
-    - `PipelineScraper(Scraper[Pipeline])`: Discovers CI/CD workflows and pipelines from orchestration platforms (Jenkins, GitLab CI, GitHub Actions).
-  - **Hierarchy Flattening**: External platforms organize code and jobs under diverse grouping structures (e.g., SVN standard trunks vs multi-project folders, Jenkins nested folders and organization folders, GitLab subgroups). The platform scraper is responsible for traversing and flattening these hierarchies into discrete, trackable migration units.
+  - **Discovery Abstractions**:
+    - `RepositoryScraper(Scraper[Repository])`: Discovers source repositories from VCS platforms (SVN, Bitbucket).
+    - `PipelineScraper(Scraper[Pipeline])`: Discovers CI/CD workflows and pipelines from orchestration platforms (Jenkins).
+    - `TeamScraper(Scraper[TeamPermission])`: Discovers team/group access permissions and repository topology (SVN authz, Bitbucket).
+    - `PolicyScraper(Scraper[BranchPolicy])`: Discovers branch restrictions and protection policies (Bitbucket).
+  - **Hierarchy Flattening**: External platforms organize code and jobs under diverse grouping structures (e.g., SVN standard trunks vs multi-project folders, Jenkins nested folders and organization folders, Bitbucket projects/workspaces). The platform scraper is responsible for traversing and flattening these hierarchies into discrete, trackable migration units.
   - **Injectable Transports**: Scrapers must receive their transport client through dependency injection to allow comprehensive offline unit testing without live network services.
 
 ### 2. Data Classes & Separation of Concerns
 
-- **Pure Data Containers**: Data classes, models, and data transfer objects (DTOs) should represent state and hold data only. They must not contain business rules, validation workflows, or external serialization logic.
+- **Pure Data Containers**: Data classes, models, and data transfer objects (DTOs) should represent state and hold data only. They must not contain business rules, validation workflows, or external serialization logic. Pure, read-only derived `@property` accessors (no I/O, no side effects, no external serialization — e.g., `Repository.qualified_name`, `RecordDiff.has_changes`) are permissible and must be unit tested per §4.
 - **Service/Client Encapsulation**: Any formatting, parsing, padding, or protocol-specific serialization rules for external systems belong inside the responsible client/service (as private helper methods) or within dedicated converter components, never inside the data models.
 
 ### 3. Code Comments & Documentation
@@ -65,9 +68,11 @@ tests/
 
 #### Integration Tests (`tests/integration/`)
 
-- **Scope & Validation**: Integration tests validate end-to-end interactions and protocol compliance between the implementation and external dependencies (e.g., Dockerized platforms such as SVN/Jenkins, live Google Sheets API).
+- **Scope & Validation**: Integration tests validate end-to-end interactions and protocol compliance between the implementation and external dependencies (e.g., Dockerized platforms such as SVN/Jenkins/Bitbucket, live Google Sheets API).
 - **Execution & Isolation Constraints**: Run against configured local test containers or integration environments. Avoid parallel execution when tests share state or external resources to prevent race conditions and cross-test contamination.
 - **Realistic Data Flows**: Validate end-to-end persistence, network retry behaviors, payload serialization, and live integration boundaries using representative domain data.
+
+> For test class organization, typing, fixture design, mocking, and `pytest` conventions, follow the `python-testing-patterns` skill (`.agents/skills/python-testing-patterns/SKILL.md`).
 
 ### 5. Logging Guidelines & Standards
 
@@ -83,11 +88,20 @@ tests/
     - *When to use*: Detailed in-memory diff breakdowns (counts of added, updated, unchanged records per entity key), skipped malformed spreadsheet rows (with row index and reason), chunk partition sizes and ranges during batch processing, raw response status and parsed entity keys.
   - `INFO`: Coarse-grained operational milestones and lifecycle progress markers (default visibility).
     - *When to use*: Initiation and completion of inventory synchronization workflows, high-level summary metrics (e.g., `"Synchronized %d records (added=%d, updated=%d, unchanged=%d)"`), start and completion of batch persistence chunks to external storage (e.g., `"Batch appending %d rows to '%s' tab..."`).
+  - `WARNING`: Recoverable anomalies or degraded conditions that do not abort the current workflow.
+    - *When to use*: Retriable transport/API hiccups, skipped malformed input records that do not prevent sync completion, or fallback defaults when optional metadata is missing.
   - `ERROR`: Unrecoverable errors, unexpected operational failures, network drops, or corrupt configuration states.
     - *When to use*: Unhandled exceptions, failed non-retriable Google Sheets API executions, authentication failures, missing/corrupted credential files, or fatal payload conversions before domain exception translation.
 - **Rules of Conduct**:
   - **Zero Secret Leakage**: Never log credentials, bearer tokens, passwords, API keys, or private authorization headers.
   - **Parameterized Formatting**: Use parameterized format arguments (`logger.info("Processed %d items", count)`) rather than f-strings to avoid unnecessary string interpolation overhead when log levels are inactive.
   - **Domain Separation**: Do not pollute pure dataclasses or abstract structural protocols with logging statements. Logging belongs within service orchestrators, diff computation engines, transport adapters, and CLI dispatchers.
+
+### 6. Skill Routing & Precedence
+
+- **Authoritative Contract**: `AGENTS.md` is always the authoritative project contract when any general convention conflicts with repository rules.
+- **`python-pro` (`.agents/skills/python-pro/SKILL.md`)**: Use for Python implementation in `src/`, architectural/typing patterns, and toolchain/quality gates (`Poetry`, `ruff`, `mypy --strict`, `bandit`) across `src/` and `tests/`.
+- **`python-testing-patterns` (`.agents/skills/python-testing-patterns/SKILL.md`)**: Use for test structure, fixtures, mocking, and `pytest` conventions in `tests/`.
+- **Combined Usage**: When implementing a feature alongside its tests, follow both skills under `AGENTS.md`.
 
 ---
