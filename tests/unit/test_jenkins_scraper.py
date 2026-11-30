@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 from unittest.mock import MagicMock
@@ -1471,3 +1473,648 @@ def test_given_job_name_with_whitespace_when_scraping_then_preserves_exact_job_n
 
     assert len(pipelines) == 1
     assert pipelines[0].name == "  spaced-job-name  "
+
+
+class FakeJenkinsTransport:
+    """Lightweight typed stub satisfying JenkinsTransport for offline DI tests."""
+
+    def __init__(
+        self,
+        json_payloads: dict[str, dict[str, Any]] | None = None,
+        config_xmls: dict[str, str | None] | None = None,
+        config_error: Exception | None = None,
+        base_url: str = "http://jenkins:8080",
+    ) -> None:
+        self.base_url = base_url
+        self._json_payloads = json_payloads or {}
+        self._config_xmls = config_xmls or {}
+        self._config_error = config_error
+        self._lock = threading.Lock()
+        self.config_xml_calls: list[str] = []
+
+    def get_json(self, path: str, tree: str | None = None) -> dict[str, Any]:
+        return self._json_payloads.get(path, {"jobs": []})
+
+    def get_config_xml(self, path: str) -> str | None:
+        with self._lock:
+            self.config_xml_calls.append(path)
+        if self._config_error is not None:
+            raise self._config_error
+        return self._config_xmls.get(path)
+
+
+class TestJenkinsClient:
+    """Unit tests for JenkinsClient thread safety and crumb handling."""
+
+    def test_given_concurrent_config_xml_requests_when_crumb_issuer_is_enabled_then_fetches_crumb_once_safely(
+        self,
+    ) -> None:
+        """Verify concurrent get_config_xml calls synchronize CSRF crumb resolution."""
+        crumb_calls = 0
+        crumb_lock = threading.Lock()
+
+        def _fake_request(
+            method: str, url: str, headers: dict[str, str] | None = None
+        ) -> MagicMock:
+            nonlocal crumb_calls
+            if url.endswith("/crumbIssuer/api/json"):
+                with crumb_lock:
+                    crumb_calls += 1
+                return _make_http_response(
+                    200,
+                    {"crumbRequestField": "Jenkins-Crumb", "crumb": "crumb-token-123"},
+                )
+            assert headers is not None
+            assert headers.get("Jenkins-Crumb") == "crumb-token-123"
+            return _make_http_response(200, "<flow-definition/>")
+
+        mock_pool = MagicMock(spec=urllib3.PoolManager)
+        mock_pool.request.side_effect = _fake_request
+        client = JenkinsClient("http://jenkins:8080", pool_manager=mock_pool)
+
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            futures = [
+                executor.submit(client.get_config_xml, f"job/app-{idx}")
+                for idx in range(8)
+            ]
+            results = [f.result() for f in futures]
+
+        assert crumb_calls == 1
+        assert len(results) == 8
+        assert all(xml == "<flow-definition/>" for xml in results)
+
+
+class TestJenkinsPipelineScraper:
+    """Unit tests for config.xml-primary multibranch extraction, fallback, and concurrency."""
+
+    def test_given_multibranch_job_with_incomplete_tree_sources_and_bitbucket_config_xml_when_scraping_then_extracts_repo_url_and_script_path(
+        self,
+    ) -> None:
+        """Verify BitbucketSCMSource config.xml populates repo, constructed URL, and scriptPath."""
+        job_url = "http://jenkins:8080/job/my-org/job/ci/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "ci",
+                            "url": job_url,
+                            "color": "blue",
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                            "disabled": False,
+                            "sources": [
+                                {
+                                    "source": {
+                                        "_class": "com.cloudbees.jenkins.plugins.bitbucket.BitbucketSCMSource"
+                                    }
+                                }
+                            ],
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<?xml version='1.1' encoding='UTF-8'?>
+<org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>
+  <sources class="jenkins.branch.MultiBranchProject$BranchSourceList">
+    <data>
+      <jenkins.branch.BranchSource>
+        <source class="com.cloudbees.jenkins.plugins.bitbucket.BitbucketSCMSource">
+          <serverUrl>https://bitbucket.org/</serverUrl>
+          <repoOwner>my-org</repoOwner>
+          <repository>my-repo</repository>
+        </source>
+      </jenkins.branch.BranchSource>
+    </data>
+  </sources>
+  <factory class="org.jenkinsci.plugins.workflow.multibranch.WorkflowBranchProjectFactory">
+    <scriptPath>.cicd/Jenkinsfile/ci</scriptPath>
+  </factory>
+</org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>
+"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.name == "ci"
+        assert pipe.full_path == "ci"
+        assert pipe.platform == "jenkins"
+        assert pipe.pipeline_type == PipelineType.MULTIBRANCH
+        assert pipe.project == "my-org"
+        assert pipe.file_path == ".cicd/Jenkinsfile/ci"
+        assert pipe.branch is None
+        assert pipe.repository is not None
+        assert pipe.repository.name == "my-repo"
+        assert pipe.repository.project == "my-org"
+        assert pipe.repository.url == "https://bitbucket.org/my-org/my-repo"
+        assert pipe.repository.default_branch is None
+
+    def test_given_multibranch_job_with_bitbucket_config_xml_without_server_url_when_scraping_then_extracts_project_and_repo_with_empty_url(
+        self,
+    ) -> None:
+        """Verify BitbucketSCMSource without serverUrl preserves project/repo without fabricating URL."""
+        job_url = "http://jenkins:8080/job/security/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "security",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                            "sources": [
+                                {
+                                    "source": {
+                                        "_class": "com.cloudbees.jenkins.plugins.bitbucket.BitbucketSCMSource"
+                                    }
+                                }
+                            ],
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>
+  <sources>
+    <data>
+      <jenkins.branch.BranchSource>
+        <source class="com.cloudbees.jenkins.plugins.bitbucket.BitbucketSCMSource">
+          <repoOwner>FIN</repoOwner>
+          <repository>ledger-api</repository>
+        </source>
+      </jenkins.branch.BranchSource>
+    </data>
+  </sources>
+</org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.MULTIBRANCH
+        assert pipe.project == "FIN"
+        assert pipe.file_path is None
+        assert pipe.repository is not None
+        assert pipe.repository.name == "ledger-api"
+        assert pipe.repository.project == "FIN"
+        assert pipe.repository.url == ""
+
+    def test_given_multibranch_job_with_github_config_xml_when_scraping_then_extracts_repository_url_and_script_path(
+        self,
+    ) -> None:
+        """Verify GitHubSCMSource config.xml extracts repositoryUrl, owner, repo, and scriptPath."""
+        job_url = "http://jenkins:8080/job/gh-service/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "gh-service",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                            "sources": [],
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>
+  <sources>
+    <data>
+      <jenkins.branch.BranchSource>
+        <source class="org.jenkinsci.plugins.github_branch_source.GitHubSCMSource">
+          <repoOwner>acme-corp</repoOwner>
+          <repository>orders-service</repository>
+          <repositoryUrl>https://github.com/acme-corp/orders-service</repositoryUrl>
+        </source>
+      </jenkins.branch.BranchSource>
+    </data>
+  </sources>
+  <factory class="org.jenkinsci.plugins.workflow.multibranch.WorkflowBranchProjectFactory">
+    <scriptPath>Jenkinsfile.prod</scriptPath>
+  </factory>
+</org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.MULTIBRANCH
+        assert pipe.project == "acme-corp"
+        assert pipe.file_path == "Jenkinsfile.prod"
+        assert pipe.repository is not None
+        assert pipe.repository.name == "orders-service"
+        assert pipe.repository.project == "acme-corp"
+        assert pipe.repository.url == "https://github.com/acme-corp/orders-service"
+
+    def test_given_multibranch_job_with_git_config_xml_when_scraping_then_extracts_remote_repo_and_script_path(
+        self,
+    ) -> None:
+        """Verify GitSCMSource config.xml parses remote URL and factory scriptPath."""
+        job_url = "http://jenkins:8080/job/git-multi/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "git-multi",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>
+  <sources>
+    <data>
+      <jenkins.branch.BranchSource>
+        <source class="jenkins.plugins.git.GitSCMSource">
+          <remote>git@github.com:platform/auth-gateway.git</remote>
+          <credentialsId>ssh-key</credentialsId>
+        </source>
+      </jenkins.branch.BranchSource>
+    </data>
+  </sources>
+  <factory class="org.jenkinsci.plugins.workflow.multibranch.WorkflowBranchProjectFactory">
+    <scriptPath>ci/Jenkinsfile</scriptPath>
+  </factory>
+</org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.MULTIBRANCH
+        assert pipe.project == "platform"
+        assert pipe.file_path == "ci/Jenkinsfile"
+        assert pipe.repository is not None
+        assert pipe.repository.name == "auth-gateway"
+        assert pipe.repository.project == "platform"
+        assert pipe.repository.url == "git@github.com:platform/auth-gateway.git"
+
+    def test_given_multibranch_job_with_svn_config_xml_when_scraping_then_extracts_remote_base_and_script_path(
+        self,
+    ) -> None:
+        """Verify SubversionSCMSource config.xml extracts remoteBase and factory scriptPath."""
+        job_url = "http://jenkins:8080/job/svn-multi/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "svn-multi",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>
+  <sources>
+    <data>
+      <jenkins.branch.BranchSource>
+        <source class="jenkins.scm.impl.subversion.SubversionSCMSource">
+          <remoteBase>http://svn.example.com/svn/CORE/legacy-erp</remoteBase>
+        </source>
+      </jenkins.branch.BranchSource>
+    </data>
+  </sources>
+  <factory class="org.jenkinsci.plugins.workflow.multibranch.WorkflowBranchProjectFactory">
+    <scriptPath>Jenkinsfile</scriptPath>
+  </factory>
+</org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.MULTIBRANCH
+        assert pipe.project == "CORE"
+        assert pipe.file_path == "Jenkinsfile"
+        assert pipe.repository is not None
+        assert pipe.repository.name == "legacy-erp"
+        assert pipe.repository.project == "CORE"
+        assert pipe.repository.url == "http://svn.example.com/svn/CORE/legacy-erp"
+
+    def test_given_multibranch_job_with_nested_traits_in_config_xml_when_scraping_then_reads_direct_source_fields_only(
+        self,
+    ) -> None:
+        """Verify nested trait tags do not override direct child fields on <source>."""
+        job_url = "http://jenkins:8080/job/traits-job/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "traits-job",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>
+  <sources>
+    <data>
+      <jenkins.branch.BranchSource>
+        <source class="com.cloudbees.jenkins.plugins.bitbucket.BitbucketSCMSource">
+          <traits>
+            <custom.Trait>
+              <remote>https://wrong.example.com/wrong/repo.git</remote>
+              <repository>wrong-repo</repository>
+            </custom.Trait>
+          </traits>
+          <serverUrl>https://bitbucket.org</serverUrl>
+          <repoOwner>real-org</repoOwner>
+          <repository>real-repo</repository>
+        </source>
+      </jenkins.branch.BranchSource>
+    </data>
+  </sources>
+</org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.repository is not None
+        assert pipe.repository.project == "real-org"
+        assert pipe.repository.name == "real-repo"
+        assert pipe.repository.url == "https://bitbucket.org/real-org/real-repo"
+
+    def test_given_workflow_job_with_partial_tree_definition_and_complete_config_xml_when_scraping_then_prefers_config_xml_metadata(
+        self,
+    ) -> None:
+        """Verify config.xml takes precedence over partial Tree API definition."""
+        job_url = "http://jenkins:8080/job/deploy-job/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "deploy-job",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.job.WorkflowJob",
+                            "definition": {
+                                "_class": "org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition",
+                                "scriptPath": "OldJenkinsfile",
+                            },
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<flow-definition>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition">
+    <scm class="hudson.plugins.git.GitSCM">
+      <userRemoteConfigs>
+        <hudson.plugins.git.UserRemoteConfig>
+          <url>https://github.com/ops/deploy-scripts.git</url>
+        </hudson.plugins.git.UserRemoteConfig>
+      </userRemoteConfigs>
+      <branches>
+        <hudson.plugins.git.BranchSpec>
+          <name>*/main</name>
+        </hudson.plugins.git.BranchSpec>
+      </branches>
+    </scm>
+    <scriptPath>deploy/Jenkinsfile</scriptPath>
+  </definition>
+</flow-definition>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.DECLARATIVE
+        assert pipe.file_path == "deploy/Jenkinsfile"
+        assert pipe.branch == "main"
+        assert pipe.repository is not None
+        assert pipe.repository.name == "deploy-scripts"
+        assert pipe.repository.project == "ops"
+        assert pipe.repository.url == "https://github.com/ops/deploy-scripts.git"
+
+    def test_given_multiple_leaf_jobs_and_max_workers_when_scraping_then_fetches_config_xml_concurrently_and_preserves_order(
+        self,
+    ) -> None:
+        """Verify bounded concurrency fetches all leaf config.xml files and preserves job order."""
+        jobs = []
+        config_xmls: dict[str, str | None] = {}
+        for idx in range(5):
+            url = f"http://jenkins:8080/job/service-{idx}/"
+            jobs.append(
+                {
+                    "name": f"service-{idx}",
+                    "url": url,
+                    "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                }
+            )
+            config_xmls[
+                url
+            ] = f"""<org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>
+  <sources>
+    <data>
+      <jenkins.branch.BranchSource>
+        <source class="com.cloudbees.jenkins.plugins.bitbucket.BitbucketSCMSource">
+          <serverUrl>https://bitbucket.org</serverUrl>
+          <repoOwner>org</repoOwner>
+          <repository>repo-{idx}</repository>
+        </source>
+      </jenkins.branch.BranchSource>
+    </data>
+  </sources>
+</org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject>"""
+
+        transport = FakeJenkinsTransport(
+            json_payloads={"": {"jobs": jobs}},
+            config_xmls=config_xmls,
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport, max_workers=4)
+        pipelines = scraper.scrape()
+
+        assert [p.name for p in pipelines] == [f"service-{idx}" for idx in range(5)]
+        assert [p.repository.name if p.repository else None for p in pipelines] == [
+            f"repo-{idx}" for idx in range(5)
+        ]
+        assert len(transport.config_xml_calls) == 5
+
+    def test_given_multibranch_job_when_config_xml_returns_none_then_falls_back_to_tree_api_sources_and_factory_script_path(
+        self,
+    ) -> None:
+        """Verify 403/None config.xml gracefully falls back to Tree API sources and factory scriptPath."""
+        job_url = "http://jenkins:8080/job/restricted-mb/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "restricted-mb",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                            "factory": {"scriptPath": "pipelines/Jenkinsfile"},
+                            "sources": [
+                                {
+                                    "source": {
+                                        "_class": "org.jenkinsci.plugins.github_branch_source.GitHubSCMSource",
+                                        "repoOwner": "fallback-org",
+                                        "repository": "fallback-repo",
+                                        "repositoryUrl": "https://github.com/fallback-org/fallback-repo",
+                                    }
+                                }
+                            ],
+                        }
+                    ]
+                }
+            },
+            config_xmls={job_url: None},
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.MULTIBRANCH
+        assert pipe.file_path == "pipelines/Jenkinsfile"
+        assert pipe.project == "fallback-org"
+        assert pipe.repository is not None
+        assert pipe.repository.name == "fallback-repo"
+        assert pipe.repository.url == "https://github.com/fallback-org/fallback-repo"
+
+    def test_given_multibranch_job_when_config_xml_is_malformed_then_falls_back_to_tree_api_sources(
+        self,
+    ) -> None:
+        """Verify malformed config.xml falls back to Tree API sources without crashing."""
+        job_url = "http://jenkins:8080/job/bad-xml-mb/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "bad-xml-mb",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                            "sources": [
+                                {
+                                    "source": {
+                                        "_class": "jenkins.plugins.git.GitSCMSource",
+                                        "remote": "https://github.com/team/resilient-app.git",
+                                    }
+                                }
+                            ],
+                        }
+                    ]
+                }
+            },
+            config_xmls={job_url: "<<<malformed xml>>>"},
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.repository is not None
+        assert pipe.repository.project == "team"
+        assert pipe.repository.name == "resilient-app"
+        assert pipe.repository.url == "https://github.com/team/resilient-app.git"
+
+    def test_given_multibranch_job_when_config_xml_raises_exception_then_falls_back_to_tree_api_sources(
+        self,
+    ) -> None:
+        """Verify transport error during config.xml fetch falls back to Tree API sources."""
+        job_url = "http://jenkins:8080/job/error-xml-mb/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "error-xml-mb",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.multibranch.WorkflowMultiBranchProject",
+                            "sources": [
+                                {
+                                    "source": {
+                                        "_class": "jenkins.plugins.git.GitSCMSource",
+                                        "remote": "https://github.com/team/backup-app.git",
+                                    }
+                                }
+                            ],
+                        }
+                    ]
+                }
+            },
+            config_error=RuntimeError("Unexpected transport failure"),
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.repository is not None
+        assert pipe.repository.project == "team"
+        assert pipe.repository.name == "backup-app"
+        assert pipe.repository.url == "https://github.com/team/backup-app.git"
+
+    @pytest.mark.parametrize(
+        "invalid_max_workers",
+        [
+            pytest.param(0, id="zero"),
+            pytest.param(-1, id="negative-one"),
+            pytest.param(-10, id="negative-ten"),
+        ],
+    )
+    def test_given_invalid_max_workers_when_initializing_scraper_then_raises_value_error(
+        self, invalid_max_workers: int
+    ) -> None:
+        """Verify max_workers < 1 raises ValueError."""
+        transport = FakeJenkinsTransport()
+        with pytest.raises(ValueError, match="Max workers must be at least 1"):
+            JenkinsPipelineScraper(client=transport, max_workers=invalid_max_workers)
+
+
+class TestJenkinsScraperProvider:
+    """Unit tests for JenkinsScraperProvider CLI configuration."""
+
+    def test_given_cli_args_with_max_workers_when_creating_jenkins_scraper_then_configures_max_workers(
+        self,
+    ) -> None:
+        """Verify --max-workers CLI option is wired into JenkinsPipelineScraper."""
+        provider = JenkinsScraperProvider()
+        parser = argparse.ArgumentParser()
+        provider.configure_parser(parser)
+
+        args = parser.parse_args(
+            ["--url", "http://jenkins:8080", "--max-workers", "12"]
+        )
+        scraper = provider.create_scraper(args)
+
+        assert isinstance(scraper, JenkinsPipelineScraper)
+        assert scraper.max_workers == 12

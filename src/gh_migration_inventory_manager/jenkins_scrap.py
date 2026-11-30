@@ -6,8 +6,10 @@ import base64
 import json
 import logging
 import re
+import threading
 import urllib.parse
 import xml.etree.ElementTree as ET  # nosec B405
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Protocol, runtime_checkable
 
@@ -75,6 +77,7 @@ class JenkinsClient:
         self.timeout = timeout
         self._crumb_cache: tuple[str, str] | None = None
         self._crumb_checked = False
+        self._crumb_lock = threading.Lock()
 
         if pool_manager is not None:
             self._http = pool_manager
@@ -90,6 +93,7 @@ class JenkinsClient:
             self._http = urllib3.PoolManager(
                 retries=retry_strategy,
                 timeout=urllib3.Timeout(timeout),
+                maxsize=16,
             )
 
     def _build_auth_headers(self) -> dict[str, str]:
@@ -113,22 +117,26 @@ class JenkinsClient:
         if self._crumb_checked:
             return self._crumb_cache
 
-        crumb_url = f"{self.base_url}/crumbIssuer/api/json"
-        headers = self._build_auth_headers()
+        with self._crumb_lock:
+            if self._crumb_checked:
+                return self._crumb_cache
 
-        try:
-            resp = self._http.request("GET", crumb_url, headers=headers)
-            if resp.status == 200:
-                data = json.loads(resp.data.decode("utf-8"))
-                field = data.get("crumbRequestField")
-                crumb = data.get("crumb")
-                if field and crumb:
-                    self._crumb_cache = (str(field), str(crumb))
-            self._crumb_checked = True
-            return self._crumb_cache
-        except Exception:
-            self._crumb_checked = True
-            return None
+            crumb_url = f"{self.base_url}/crumbIssuer/api/json"
+            headers = self._build_auth_headers()
+
+            try:
+                resp = self._http.request("GET", crumb_url, headers=headers)
+                if resp.status == 200:
+                    data = json.loads(resp.data.decode("utf-8"))
+                    field = data.get("crumbRequestField")
+                    crumb = data.get("crumb")
+                    if field and crumb:
+                        self._crumb_cache = (str(field), str(crumb))
+                self._crumb_checked = True
+                return self._crumb_cache
+            except Exception:
+                self._crumb_checked = True
+                return None
 
     def get_json(self, path: str, tree: str | None = None) -> dict[str, Any]:
         """Fetch and decode JSON from the specified Jenkins API endpoint.
@@ -249,7 +257,8 @@ _TREE_QUERY = (
     "actions[causes[shortDescription,_class]],"
     "property[_class,branchConfigs[name],libraries[name,defaultVersion]],"
     "definition[_class,script,scriptPath,scm[_class,userRemoteConfigs[url],branches[name],locations[remote]]],"
-    "sources[source[_class,remote,repoOwner,repository,projectKey,repositorySlug,credentialsId]]]"
+    "factory[scriptPath],"
+    "sources[source[_class,remote,remoteBase,repositoryUrl,serverUrl,repoOwner,repository,projectKey,repositorySlug,credentialsId]]]"
 )
 
 _LIBRARY_ANNOTATION_PATTERN = re.compile(
@@ -305,8 +314,21 @@ def _extract_svn_branch(url: str) -> str:
     return match.group(1) if match else "trunk"
 
 
-def _parse_config_xml_definition(xml_text: str) -> dict[str, Any] | None:
-    """Parse Jenkins job config.xml to extract definition/SCM metadata."""
+_SOURCE_XML_FIELDS = (
+    "serverUrl",
+    "repoOwner",
+    "repository",
+    "repositoryUrl",
+    "remote",
+    "remoteBase",
+    "projectKey",
+    "repositorySlug",
+    "credentialsId",
+)
+
+
+def _parse_config_xml(xml_text: str) -> dict[str, Any] | None:
+    """Parse Jenkins job config.xml for definition, SCM, and multibranch metadata."""
     try:
         root = ET.fromstring(xml_text)  # nosec B314
     except Exception:
@@ -316,8 +338,8 @@ def _parse_config_xml_definition(xml_text: str) -> dict[str, Any] | None:
     scm_elem = def_elem.find("scm") if def_elem is not None else root.find("scm")
 
     def_class = def_elem.get("class", "") if def_elem is not None else ""
-    script_path = None
-    script = None
+    script_path: str | None = None
+    script: str | None = None
 
     if def_elem is not None:
         sp_elem = def_elem.find("scriptPath")
@@ -364,11 +386,37 @@ def _parse_config_xml_definition(xml_text: str) -> dict[str, Any] | None:
             "locations": locations,
         }
 
+    parsed_sources: list[dict[str, Any]] = []
+    sources_elem = root.find("sources")
+    if sources_elem is not None:
+        for src_elem in sources_elem.findall(".//source"):
+            src_dict: dict[str, str] = {}
+            src_class = (src_elem.get("class") or "").strip()
+            if src_class:
+                src_dict["_class"] = src_class
+            for field in _SOURCE_XML_FIELDS:
+                child = src_elem.find(field)
+                if child is not None and child.text and child.text.strip():
+                    src_dict[field] = child.text.strip()
+            if src_dict:
+                parsed_sources.append({"source": src_dict})
+
+    factory_script_path: str | None = None
+    factory_elem = root.find("factory")
+    if factory_elem is not None:
+        factory_sp = factory_elem.find("scriptPath")
+        if factory_sp is not None and factory_sp.text and factory_sp.text.strip():
+            factory_script_path = factory_sp.text.strip()
+
     return {
-        "_class": def_class,
-        "scriptPath": script_path,
-        "script": script,
-        "scm": scm_data,
+        "definition": {
+            "_class": def_class,
+            "scriptPath": script_path,
+            "script": script,
+            "scm": scm_data,
+        },
+        "sources": parsed_sources,
+        "factory_script_path": factory_script_path,
     }
 
 
@@ -384,6 +432,7 @@ class JenkinsPipelineScraper(PipelineScraper):
         tree_depth: int = 5,
         staleness_days: int = 180,
         page_size: int = 250,
+        max_workers: int = 8,
     ) -> None:
         if tree_depth < 1:
             raise ValueError("Tree depth must be at least 1.")
@@ -391,11 +440,14 @@ class JenkinsPipelineScraper(PipelineScraper):
             raise ValueError("Staleness days cannot be negative.")
         if page_size < 1:
             raise ValueError("Page size must be at least 1.")
+        if max_workers < 1:
+            raise ValueError("Max workers must be at least 1.")
 
         self.client = client
         self.tree_depth = tree_depth
         self.staleness_days = staleness_days
         self.page_size = page_size
+        self.max_workers = max_workers
 
     def _resolve_pipeline_type(
         self, job_class: str, definition: dict[str, Any]
@@ -563,7 +615,11 @@ class JenkinsPipelineScraper(PipelineScraper):
 
         for src_entry in sources:
             source = src_entry.get("source") or {}
-            remote = source.get("remote")
+            remote = (
+                source.get("remote")
+                or source.get("repositoryUrl")
+                or source.get("remoteBase")
+            )
             clean_remote = str(remote).strip() if remote else ""
 
             raw_proj = source.get("projectKey") or source.get("repoOwner")
@@ -577,6 +633,11 @@ class JenkinsPipelineScraper(PipelineScraper):
                     project = parsed_proj
                 if not repo_name:
                     repo_name = parsed_repo
+
+            if not clean_remote and project and repo_name:
+                server_url = str(source.get("serverUrl") or "").strip().rstrip("/")
+                if server_url:
+                    clean_remote = f"{server_url}/{project}/{repo_name}"
 
             if repo_name:
                 repo = Repository(
@@ -748,6 +809,26 @@ class JenkinsPipelineScraper(PipelineScraper):
             return None
         return None
 
+    def _fetch_configs_for_jobs(
+        self, leaf_jobs: list[tuple[dict[str, Any], str]]
+    ) -> list[str | None]:
+        """Fetch config.xml for a batch of leaf jobs using bounded concurrency."""
+        if not leaf_jobs:
+            return []
+        if self.max_workers == 1 or len(leaf_jobs) == 1:
+            return [
+                self._fetch_job_config_xml(job, full_path)
+                for job, full_path in leaf_jobs
+            ]
+
+        worker_count = min(self.max_workers, len(leaf_jobs))
+        with ThreadPoolExecutor(max_workers=worker_count) as executor:
+            futures = [
+                executor.submit(self._fetch_job_config_xml, job, full_path)
+                for job, full_path in leaf_jobs
+            ]
+            return [future.result() for future in futures]
+
     def _traverse_folder(self, folder_path: str, current_depth: int) -> list[Pipeline]:
         """Recursively query Jenkins folders and discover pipeline entities."""
         if current_depth > self.tree_depth:
@@ -779,6 +860,7 @@ class JenkinsPipelineScraper(PipelineScraper):
             start = end
 
         pipelines: list[Pipeline] = []
+        leaf_jobs: list[tuple[dict[str, Any], str]] = []
 
         now = datetime.now(timezone.utc)
 
@@ -788,8 +870,6 @@ class JenkinsPipelineScraper(PipelineScraper):
 
             name = str(job.get("name") or "")
             job_class = str(job.get("_class", ""))
-            url = str(job.get("url", "")).strip()
-
             full_path = f"{folder_path}/{name}" if folder_path else name
 
             is_folder = (
@@ -801,22 +881,51 @@ class JenkinsPipelineScraper(PipelineScraper):
                 pipelines.extend(sub_pipelines)
                 continue
 
-            definition = job.get("definition")
-            sources = job.get("sources") or []
+            leaf_jobs.append((job, full_path))
 
-            if not sources and (
-                not definition
-                or (not definition.get("scm") and not definition.get("script"))
-            ):
-                config_xml = self._fetch_job_config_xml(job, full_path)
-                if config_xml:
-                    parsed_def = _parse_config_xml_definition(config_xml)
-                    if parsed_def:
+        config_xmls = self._fetch_configs_for_jobs(leaf_jobs)
+
+        for (job, full_path), config_xml in zip(leaf_jobs, config_xmls, strict=True):
+            name = str(job.get("name") or "")
+            job_class = str(job.get("_class", ""))
+            url = str(job.get("url", "")).strip()
+
+            tree_definition = job.get("definition")
+            tree_sources = job.get("sources") or []
+            tree_factory = job.get("factory")
+            tree_factory_script_path = (
+                str(tree_factory.get("scriptPath") or "").strip() or None
+                if isinstance(tree_factory, dict)
+                else None
+            )
+
+            definition: dict[str, Any] = (
+                dict(tree_definition) if isinstance(tree_definition, dict) else {}
+            )
+            sources: list[dict[str, Any]] = list(tree_sources)
+            factory_script_path = tree_factory_script_path
+
+            if config_xml:
+                parsed = _parse_config_xml(config_xml)
+                if parsed is not None:
+                    parsed_def = parsed["definition"]
+                    if (
+                        parsed_def.get("_class")
+                        or parsed_def.get("scm")
+                        or parsed_def.get("script")
+                        or parsed_def.get("scriptPath")
+                    ):
                         definition = parsed_def
-                        job["definition"] = parsed_def
+                    if parsed["sources"]:
+                        sources = parsed["sources"]
+                    if parsed["factory_script_path"]:
+                        factory_script_path = parsed["factory_script_path"]
 
-            if definition is None:
-                definition = {}
+            if factory_script_path and not definition.get("scriptPath"):
+                definition = {**definition, "scriptPath": factory_script_path}
+
+            if definition:
+                job["definition"] = definition
 
             pipeline_type = self._resolve_pipeline_type(job_class, definition)
 
@@ -938,6 +1047,12 @@ class JenkinsScraperProvider(ScraperProvider):
             default=250,
             help="Maximum jobs fetched per page in folder queries (default: 250)",
         )
+        parser.add_argument(
+            "--max-workers",
+            type=int,
+            default=8,
+            help="Maximum concurrent workers for fetching job config.xml (default: 8)",
+        )
 
     def create_scraper(self, args: Any) -> JenkinsPipelineScraper:
         """Build JenkinsPipelineScraper from parsed CLI arguments."""
@@ -960,12 +1075,14 @@ class JenkinsScraperProvider(ScraperProvider):
         tree_depth = getattr(args, "tree_depth", 5) or 5
         staleness_days = getattr(args, "staleness_days", 180) or 180
         page_size = getattr(args, "page_size", 250) or 250
+        max_workers = getattr(args, "max_workers", 8) or 8
 
         return JenkinsPipelineScraper(
             client=client,
             tree_depth=int(tree_depth),
             staleness_days=int(staleness_days),
             page_size=int(page_size),
+            max_workers=int(max_workers),
         )
 
 
