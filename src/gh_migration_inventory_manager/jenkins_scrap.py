@@ -271,18 +271,19 @@ _AGENT_LABEL_PATTERN = re.compile(
 _NODE_CALL_PATTERN = re.compile(r"\bnode\s*\(\s*['\"]([^'\"]+)['\"]\s*\)")
 
 _INLINE_GIT_STEP_PATTERN = re.compile(
-    r"""\bgit\s*(?:\(\s*)?(?:url:\s*)?['"]([^'"]+)['"]""", re.IGNORECASE
+    r"""(?<!\.)\bgit(?:\s*\(\s*|\s+)(?:url:\s*)?['"]([^'"]+)['"]""",
+    re.IGNORECASE,
 )
 _INLINE_USER_REMOTE_CONFIGS_PATTERN = re.compile(
-    r"""userRemoteConfigs:\s*\[\[.*?url:\s*['"]([^'"]+)['"]""",
+    r"""userRemoteConfigs:\s*\[\s*\[.*?url:\s*['"]([^'"]+)['"]""",
     re.DOTALL | re.IGNORECASE,
 )
 _INLINE_LOCATIONS_PATTERN = re.compile(
-    r"""locations:\s*\[\[.*?remote:\s*['"]([^'"]+)['"]""",
+    r"""locations:\s*\[\s*\[.*?remote:\s*['"]([^'"]+)['"]""",
     re.DOTALL | re.IGNORECASE,
 )
 _INLINE_BRANCH_PATTERN = re.compile(
-    r"""\bbranch(?:es)?:\s*(?:\[\[.*?name:\s*)?['"]([^'"]+)['"]""",
+    r"""\bbranch(?:es)?:\s*(?:\[\s*\[.*?name:\s*)?['"]([^'"]+)['"]""",
     re.DOTALL | re.IGNORECASE,
 )
 
@@ -653,20 +654,18 @@ class JenkinsPipelineScraper(PipelineScraper):
             matched_url: str | None = None
             script_branch: str | None = None
 
-            git_step_match = _INLINE_GIT_STEP_PATTERN.search(script)
-            if git_step_match:
-                matched_url = git_step_match.group(1).strip()
+            remote_configs_match = _INLINE_USER_REMOTE_CONFIGS_PATTERN.search(script)
+            if remote_configs_match:
+                matched_url = remote_configs_match.group(1).strip()
             else:
-                remote_configs_match = _INLINE_USER_REMOTE_CONFIGS_PATTERN.search(
-                    script
-                )
-                if remote_configs_match:
-                    matched_url = remote_configs_match.group(1).strip()
+                locations_match = _INLINE_LOCATIONS_PATTERN.search(script)
+                if locations_match:
+                    matched_url = locations_match.group(1).strip()
+                    script_branch = _extract_svn_branch(matched_url)
                 else:
-                    locations_match = _INLINE_LOCATIONS_PATTERN.search(script)
-                    if locations_match:
-                        matched_url = locations_match.group(1).strip()
-                        script_branch = _extract_svn_branch(matched_url)
+                    git_step_match = _INLINE_GIT_STEP_PATTERN.search(script)
+                    if git_step_match:
+                        matched_url = git_step_match.group(1).strip()
 
             if matched_url:
                 branch_match = _INLINE_BRANCH_PATTERN.search(script)

@@ -2099,6 +2099,146 @@ class TestJenkinsPipelineScraper:
         with pytest.raises(ValueError, match="Max workers must be at least 1"):
             JenkinsPipelineScraper(client=transport, max_workers=invalid_max_workers)
 
+    def test_given_scripted_pipeline_with_multiline_user_remote_configs_and_dot_git_url_when_scraping_then_extracts_real_repo_without_groovy_code(
+        self,
+    ) -> None:
+        """Verify multi-line userRemoteConfigs with .git URL extracts real repo, not Groovy code."""
+        job_url = "http://jenkins:8080/job/Infraestrutura/job/streamer/job/dev/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "dev",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.job.WorkflowJob",
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<flow-definition>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition">
+    <script>
+      checkout([
+        $class: 'GitSCM',
+        branches: [
+          [name: '*/main']
+        ],
+        submoduleCfg: [],
+        userRemoteConfigs: [
+          [credentialsId: 'bitbucket-key',
+           url: 'git@ssh.bitbucket.org:naturapay/cicd.git'
+          ]
+        ]
+      ])
+      wrap([$class: 'BuildUser']) {
+        sh 'echo ok'
+      }
+    </script>
+  </definition>
+</flow-definition>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.SCRIPTED
+        assert pipe.project == "naturapay"
+        assert pipe.branch == "main"
+        assert pipe.repository is not None
+        assert pipe.repository.project == "naturapay"
+        assert pipe.repository.name == "cicd"
+        assert pipe.repository.url == "git@ssh.bitbucket.org:naturapay/cicd.git"
+
+    def test_given_scripted_pipeline_with_dot_git_string_and_no_git_step_when_scraping_then_does_not_false_match_groovy_after_dot_git(
+        self,
+    ) -> None:
+        """Verify a .git string literal outside a git step does not false-match trailing Groovy."""
+        job_url = "http://jenkins:8080/job/ops-script/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "ops-script",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.job.WorkflowJob",
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<flow-definition>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition">
+    <script>
+      def label = 'mirror-repo.git'
+      wrap([$class: 'BuildUser']) {
+        echo label
+      }
+    </script>
+  </definition>
+</flow-definition>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.SCRIPTED
+        assert pipe.repository is None
+
+    def test_given_scripted_pipeline_with_multiline_svn_locations_when_scraping_then_extracts_svn_repo_and_branch(
+        self,
+    ) -> None:
+        """Verify multi-line SubversionSCM locations block extracts repository and trunk branch."""
+        job_url = "http://jenkins:8080/job/svn-script/"
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "svn-script",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.job.WorkflowJob",
+                        }
+                    ]
+                }
+            },
+            config_xmls={
+                job_url: """<flow-definition>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition">
+    <script>
+      checkout([
+        $class: 'SubversionSCM',
+        locations: [
+          [remote: 'http://svn.example.com/svn/CORE/app/trunk']
+        ]
+      ])
+    </script>
+  </definition>
+</flow-definition>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.pipeline_type == PipelineType.SCRIPTED
+        assert pipe.project == "CORE"
+        assert pipe.branch == "trunk"
+        assert pipe.repository is not None
+        assert pipe.repository.project == "CORE"
+        assert pipe.repository.name == "app"
+        assert pipe.repository.url == "http://svn.example.com/svn/CORE/app/trunk"
+
 
 class TestJenkinsScraperProvider:
     """Unit tests for JenkinsScraperProvider CLI configuration."""
