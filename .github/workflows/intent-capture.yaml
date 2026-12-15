@@ -130,4 +130,5 @@ jobs:
           # Invoke GitHub Copilot CLI with the custom agent definition (.github/agents/intent-specifier.agent.md)
           copilot --agent intent-specifier \
             --allow-all-paths \
+            --allow-all-tools \
             -p "$(cat /tmp/intent_prompt.txt)"
