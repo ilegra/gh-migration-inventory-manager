@@ -1,7 +1,7 @@
 name: Intent Ready PR
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize]
     paths:
       - ".intent/**/intent.md"
