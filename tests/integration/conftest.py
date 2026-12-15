@@ -606,7 +606,17 @@ def bitbucket_server() -> Generator[dict[str, Any], None, None]:
             )
 
 
-_DEFAULT_SPREADSHEET_ID = "1Z0PAjv8KK6WBrS2356gtR3VE0ulD1-8LM4DPQiG-Nkk"
+@pytest.fixture(scope="module")
+def integration_spreadsheet_id() -> str:
+    """Fixture providing the integration test spreadsheet ID from env or skipping."""
+    import os
+
+    spreadsheet_id = os.environ.get("INTEGRATION_SPREADSHEET_ID", "").strip()
+    if not spreadsheet_id:
+        pytest.skip(
+            "INTEGRATION_SPREADSHEET_ID environment variable is not set; skipping live Google Sheets integration tests."
+        )
+    return spreadsheet_id
 
 
 @pytest.fixture(scope="module")
@@ -628,13 +638,13 @@ def gcp_credentials_path() -> str:
 
 
 @pytest.fixture(scope="module")
-def live_spreadsheet(gcp_credentials_path: str) -> Any:
+def live_spreadsheet(gcp_credentials_path: str, integration_spreadsheet_id: str) -> Any:
     """Fixture providing a connected Spreadsheet client for live integration tests."""
     from gh_migration_inventory_manager.google import Credentials, Spreadsheet
 
     creds = Credentials(credentials_path=gcp_credentials_path)
     sheet = Spreadsheet(
-        id=_DEFAULT_SPREADSHEET_ID,
+        id=integration_spreadsheet_id,
         credentials=creds,
         sheet_name="Inventario",
     )
@@ -642,13 +652,15 @@ def live_spreadsheet(gcp_credentials_path: str) -> Any:
 
 
 @pytest.fixture
-def reset_topology_sheet(gcp_credentials_path: str) -> Any:
+def reset_topology_sheet(
+    gcp_credentials_path: str, integration_spreadsheet_id: str
+) -> Any:
     """Fixture ensuring the Topology tab exists and is reset for isolated test execution."""
     from gh_migration_inventory_manager.google import Credentials, Spreadsheet
 
     creds = Credentials(credentials_path=gcp_credentials_path)
     sheet = Spreadsheet(
-        id=_DEFAULT_SPREADSHEET_ID,
+        id=integration_spreadsheet_id,
         credentials=creds,
         sheet_name="Topology",
     )

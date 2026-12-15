@@ -18,8 +18,6 @@ from gh_migration_inventory_manager import (
     __version__,
 )
 
-_SPREADSHEET_ID = "1Z0PAjv8KK6WBrS2356gtR3VE0ulD1-8LM4DPQiG-Nkk"
-
 
 def _get_credentials_path() -> str | None:
     for candidate in (
@@ -57,9 +55,15 @@ def test_given_live_google_sheets_credentials_when_syncing_inventory_then_persis
     if not creds_path:
         pytest.skip("GCP credentials file not found; skipping live integration test.")
 
+    spreadsheet_id = os.environ.get("INTEGRATION_SPREADSHEET_ID", "").strip()
+    if not spreadsheet_id:
+        pytest.skip(
+            "INTEGRATION_SPREADSHEET_ID environment variable is not set; skipping live integration test."
+        )
+
     credentials = Credentials(credentials_path=creds_path)
     spreadsheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
+        id=spreadsheet_id,
         credentials=credentials,
         sheet_name="Inventario",
     )

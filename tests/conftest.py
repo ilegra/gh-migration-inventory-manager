@@ -1,6 +1,10 @@
 """Pytest configuration and shared fixtures."""
 
+from __future__ import annotations
+
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -15,6 +19,23 @@ from gh_migration_inventory_manager.inventory import (
     InventoryRecord,
     MigrationStatus,
 )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Load environment variables from the repository .env file if present."""
+    del config
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip("'\"")
+        if key:
+            os.environ.setdefault(key, value)
 
 
 @pytest.fixture

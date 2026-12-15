@@ -14,10 +14,7 @@ def test_given_acceptance_template_when_provisioning_isolated_spreadsheet_then_a
     isolated_spreadsheet: Spreadsheet,
 ) -> None:
     """Verify the acceptance harness clones a clean, isolated spreadsheet from the template."""
-    template_id = os.environ.get(
-        "ACCEPTANCE_TEMPLATE_SPREADSHEET_ID",
-        "1OHfHTCeK-_ZDUprDcxRIH00hBIAmlFHCAz75MaRb9Kg",
-    )
+    template_id = os.environ["ACCEPTANCE_TEMPLATE_SPREADSHEET_ID"]
     assert isolated_spreadsheet.id != template_id
     isolated_spreadsheet.validate()
 

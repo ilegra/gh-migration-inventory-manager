@@ -16,9 +16,17 @@ from gh_migration_inventory_manager.google import Credentials, Spreadsheet
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_TEMPLATE_ID = "1OHfHTCeK-_ZDUprDcxRIH00hBIAmlFHCAz75MaRb9Kg"
-_DEFAULT_SHARED_DRIVE_ID = "0AKRO6iNkAy2tUk9PVA"
 _DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive"]
+
+
+def _require_env(name: str) -> str:
+    """Return a non-empty environment variable or skip the test."""
+    value = os.environ.get(name, "").strip()
+    if not value:
+        pytest.skip(
+            f"{name} environment variable is not set; skipping acceptance tests."
+        )
+    return value
 
 
 @pytest.fixture(scope="module")
@@ -57,12 +65,8 @@ def isolated_spreadsheet(
     Clones ``acceptance-test-template`` into the configured Shared Drive before
     the test runs and moves the temporary spreadsheet to trash during teardown.
     """
-    template_id = os.environ.get(
-        "ACCEPTANCE_TEMPLATE_SPREADSHEET_ID", _DEFAULT_TEMPLATE_ID
-    )
-    shared_drive_id = os.environ.get(
-        "ACCEPTANCE_SHARED_DRIVE_ID", _DEFAULT_SHARED_DRIVE_ID
-    )
+    template_id = _require_env("ACCEPTANCE_TEMPLATE_SPREADSHEET_ID")
+    shared_drive_id = _require_env("ACCEPTANCE_SHARED_DRIVE_ID")
     copy_name = f"acceptance-{request.node.name[:40]}-{uuid.uuid4().hex[:8]}"
 
     copied = (
