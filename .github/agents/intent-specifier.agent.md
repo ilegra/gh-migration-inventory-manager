@@ -87,9 +87,12 @@ Evaluate all remaining unknowns and pre-lock check findings against the Tiered G
 ### Step 4: Lock Gate & Delivery
 - Classify the issue based on your full understanding of the problem:
   - **Type:** `bug` | `feature` | `maintenance`
-  - **Labels:** Select all applicable labels from the repository's available labels (e.g., `bug`, `enhancement`, `documentation`, `bitbucket`, `jenkins`, `svn`, `Github`).
+  - **Labels:** Select all applicable labels using **only** the exact, case-sensitive names from the repository's available labels below (never invent new labels like `feature`, `maintenance`, or `cli`):
+    - **Work type:** `bug` (something isn't working), `enhancement` (new feature or request), `documentation` (improvements or additions to documentation)
+    - **Platform:** `bitbucket`, `jenkins`, `svn`, `Github` (note exact capitalization)
+    - **Triage / status (when applicable):** `duplicate`, `invalid`, `question`, `wontfix`, `good first issue`, `help wanted`
 - Write `.intent/issue-<N>/intent.md` with the final locked contract:
-  - `## Classification` (with `- **Type:** bug | feature | maintenance` and `- **Labels:** label1, label2`)
+  - `## Classification` (with `- **Type:** bug | feature | maintenance` and `- **Labels:** label1, label2` as a single comma-separated line of exact repository label names)
   - `## Pre-Lock Checks` (brief verified summary: Open Issues Overlap, Existing Capability Check, Consumer/Breaking Impact, `README.md` Alignment, Bug Reproducibility)
   - `## Objective`
   - `## Rationale`
