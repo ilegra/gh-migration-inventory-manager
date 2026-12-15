@@ -123,7 +123,7 @@ jobs:
         if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
         id: agent_run
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
