@@ -68,7 +68,11 @@ Evaluate all remaining unknowns against the Tiered Ambiguity Gate:
   - Proceed directly to **Step 4: Lock Gate & Delivery**.
 
 ### Step 4: Lock Gate & Delivery
+- Classify the issue based on your full understanding of the problem:
+  - **Type:** `bug` | `feature` | `maintenance`
+  - **Labels:** Select all applicable labels from the repository's available labels (e.g., `bug`, `enhancement`, `documentation`, `bitbucket`, `jenkins`, `svn`, `Github`).
 - Write `.intent/issue-<N>/intent.md` with the final locked contract:
+  - `## Classification` (with `- **Type:** bug | feature | maintenance` and `- **Labels:** label1, label2`)
   - `## Objective`
   - `## Rationale`
   - `## Constraints`

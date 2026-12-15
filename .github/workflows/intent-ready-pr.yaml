@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
   pull-requests: write
 
 jobs:
@@ -15,18 +16,45 @@ jobs:
     if: github.event.pull_request.draft == true && startsWith(github.head_ref, 'copilot/')
     runs-on: ubuntu-24.04
     steps:
-      - name: Sanitize PR body and mark ready for review
+      - name: Apply issue labels, sanitize PR body, and mark ready
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           set -euo pipefail
 
-          # Confirm an intent.md file is present in the PR diff
-          if ! gh pr diff "${PR_NUMBER}" --repo "${REPO}" --name-only | grep -qE '^\.intent/issue-[0-9]+/intent\.md$'; then
+          INTENT_FILE=$(gh pr diff "${PR_NUMBER}" --repo "${REPO}" --name-only | grep -E '^\.intent/issue-[0-9]+/intent\.md$' | head -n 1 || true)
+          if [[ -z "${INTENT_FILE}" ]]; then
             echo "No .intent/issue-<N>/intent.md file found in PR diff; skipping."
             exit 0
+          fi
+
+          ISSUE_NUMBER=$(echo "${INTENT_FILE}" | sed -E 's|^\.intent/issue-([0-9]+)/intent\.md$|\1|')
+
+          # Fetch intent.md from PR head and apply valid repository labels to the issue
+          gh api "repos/${REPO}/contents/${INTENT_FILE}?ref=${HEAD_REF}" -q .content | base64 -d > /tmp/intent.md
+          gh label list --repo "${REPO}" --limit 100 --json name -q '.[].name' > /tmp/repo_labels.txt
+
+          VALID_LABELS=$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          intent = Path("/tmp/intent.md").read_text(encoding="utf-8")
+          available = {line.strip() for line in Path("/tmp/repo_labels.txt").read_text(encoding="utf-8").splitlines() if line.strip()}
+          match = re.search(r"^\s*-\s*\*\*Labels:\*\*\s*(.+)$", intent, flags=re.MULTILINE)
+          if not match:
+              print("")
+          else:
+              requested = [lbl.strip().strip("`") for lbl in match.group(1).split(",")]
+              valid = [lbl for lbl in requested if lbl in available]
+              print(",".join(valid))
+          PY
+          )
+
+          if [[ -n "${VALID_LABELS}" ]]; then
+            gh issue edit "${ISSUE_NUMBER}" --repo "${REPO}" --add-label "${VALID_LABELS}"
           fi
 
           # Replace GitHub closing keywords with neutral references so the issue stays open
