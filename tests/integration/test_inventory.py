@@ -3,8 +3,6 @@
 import os
 import uuid
 
-import pytest
-
 from gh_migration_inventory_manager import (
     Credentials,
     Inventory,
@@ -17,8 +15,6 @@ from gh_migration_inventory_manager import (
     Spreadshseet,
     __version__,
 )
-
-_SPREADSHEET_ID = "1Z0PAjv8KK6WBrS2356gtR3VE0ulD1-8LM4DPQiG-Nkk"
 
 
 def _get_credentials_path() -> str | None:
@@ -49,28 +45,15 @@ def test_given_public_package_exports_when_imported_then_all_required_symbols_ar
     assert MigrationStatus is not None
 
 
-def test_given_live_google_sheets_credentials_when_syncing_inventory_then_persists_and_queries_records() -> (
-    None
-):
-    """Live integration test against Google Sheets with automated canary cleanup."""
-    creds_path = _get_credentials_path()
-    if not creds_path:
-        pytest.skip("GCP credentials file not found; skipping live integration test.")
-
-    credentials = Credentials(credentials_path=creds_path)
-    spreadsheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
-        credentials=credentials,
-        sheet_name="Inventario",
-    )
+def test_given_live_google_sheets_credentials_when_syncing_inventory_then_persists_and_queries_records(
+    isolated_spreadsheet: Spreadsheet,
+) -> None:
+    """Live integration test against an isolated Google Sheet cloned from template."""
+    spreadsheet = isolated_spreadsheet
     inventory = Inventory(spreadsheet=spreadsheet)
 
-    # 1. Validate read of existing inventory records
-    api_gateway_rows = spreadsheet.find_by("name", "api-gateway")
-    assert len(api_gateway_rows) >= 1
-    existing_record = RowConverter.to_inventory_record(api_gateway_rows[0])
-    assert existing_record.name == "api-gateway"
-    assert existing_record.stack == "Java"
+    # 1. Verify clean template starts empty
+    assert spreadsheet.get_all_rows() == []
 
     # 2. Add canary repository entry
     canary_id = f"test-canary-{uuid.uuid4().hex[:8]}"
