@@ -1,0 +1,82 @@
+name: Intent Ready PR
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - ".intent/**/intent.md"
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  mark-ready:
+    if: github.event.pull_request.draft == true && startsWith(github.head_ref, 'copilot/')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Apply issue labels, sanitize PR body, and mark ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+
+          INTENT_FILE=$(gh pr diff "${PR_NUMBER}" --repo "${REPO}" --name-only | grep -E '^\.intent/issue-[0-9]+/intent\.md$' | head -n 1 || true)
+          if [[ -z "${INTENT_FILE}" ]]; then
+            echo "No .intent/issue-<N>/intent.md file found in PR diff; skipping."
+            exit 0
+          fi
+
+          ISSUE_NUMBER=$(echo "${INTENT_FILE}" | sed -E 's|^\.intent/issue-([0-9]+)/intent\.md$|\1|')
+
+          # Fetch intent.md from PR head and apply valid repository labels to the issue
+          gh api "repos/${REPO}/contents/${INTENT_FILE}?ref=${HEAD_REF}" -q .content | base64 -d > /tmp/intent.md
+          gh label list --repo "${REPO}" --limit 100 --json name -q '.[].name' > /tmp/repo_labels.txt
+
+          VALID_LABELS=$(python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          intent = Path("/tmp/intent.md").read_text(encoding="utf-8")
+          available = {line.strip() for line in Path("/tmp/repo_labels.txt").read_text(encoding="utf-8").splitlines() if line.strip()}
+          match = re.search(r"^\s*-\s*\*\*Labels:\*\*\s*(.+)$", intent, flags=re.MULTILINE)
+          if not match:
+              print("")
+          else:
+              requested = [lbl.strip().strip("`") for lbl in match.group(1).split(",")]
+              valid = [lbl for lbl in requested if lbl in available]
+              print(",".join(valid))
+          PY
+          )
+
+          if [[ -n "${VALID_LABELS}" ]]; then
+            gh issue edit "${ISSUE_NUMBER}" --repo "${REPO}" --add-label "${VALID_LABELS}"
+          fi
+
+          # Replace GitHub closing keywords with neutral references so the issue stays open
+          gh pr view "${PR_NUMBER}" --repo "${REPO}" --json body -q .body > /tmp/pr_body.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          body_path = Path("/tmp/pr_body.txt")
+          original = body_path.read_text(encoding="utf-8")
+          updated = re.sub(
+              r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s*(#[0-9]+)\b",
+              r"Relates to \1",
+              original,
+              flags=re.IGNORECASE,
+          )
+          if updated != original:
+              Path("/tmp/pr_body_updated.txt").write_text(updated, encoding="utf-8")
+          PY
+
+          if [[ -f /tmp/pr_body_updated.txt ]]; then
+            gh pr edit "${PR_NUMBER}" --repo "${REPO}" --body-file /tmp/pr_body_updated.txt
+          fi
+
+          gh pr ready "${PR_NUMBER}" --repo "${REPO}"
