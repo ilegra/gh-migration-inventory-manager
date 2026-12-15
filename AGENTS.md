@@ -19,7 +19,8 @@ src/gh_migration_inventory_manager/
 └── cli.py                  # Unified CLI entrypoint and platform subcommands
 tests/
 ├── unit/                   # Fast, offline validation via client dependency injection
-└── integration/            # End-to-end verification against external environments (Docker SVN/Jenkins/Bitbucket, Google Sheets)
+├── integration/            # Protocol & schema verification against external environments (Docker SVN/Jenkins/Bitbucket, Google Sheets)
+└── acceptance/             # Requirement-driven end-to-end scenarios (CLI + isolated template spreadsheets)
 ```
 
 - **Core Architectural Strategy**:
@@ -68,9 +69,21 @@ tests/
 
 #### Integration Tests (`tests/integration/`)
 
-- **Scope & Validation**: Integration tests validate end-to-end interactions and protocol compliance between the implementation and external dependencies (e.g., Dockerized platforms such as SVN/Jenkins/Bitbucket, live Google Sheets API).
+- **Scope & Validation**: Integration tests validate protocol compliance, schema wiring, and persistence mechanics between the implementation and external dependencies (e.g., Dockerized SVN/Jenkins/Bitbucket, live Google Sheets API). Keep them focused on adapter/API contracts (e.g., tab/header creation, canary read/write round-trips, retries, error mapping) rather than duplicating business-condition matrices covered by unit or acceptance tests.
 - **Execution & Isolation Constraints**: Run against configured local test containers or integration environments. Avoid parallel execution when tests share state or external resources to prevent race conditions and cross-test contamination.
-- **Realistic Data Flows**: Validate end-to-end persistence, network retry behaviors, payload serialization, and live integration boundaries using representative domain data.
+- **Environment-Only IDs**: Never hardcode Google Spreadsheet or Shared Drive IDs in test code (not even as defaults); read them exclusively from environment variables (e.g., `INTEGRATION_SPREADSHEET_ID` via `.env`).
+
+#### Acceptance Tests (`tests/acceptance/`)
+
+- **Requirement-Driven (ATDD)**: Acceptance tests are written prior to implementation based strictly on user requirements / Product Owner acceptance criteria, marked with `@pytest.mark.acceptance`, and named using `test_given_<precondition>_when_<action>_then_<outcome>`.
+- **User-Facing Boundary**: Exercise the system exclusively through its user-facing boundary (the CLI via `build_parser()` + `run_cli()` or subprocess) and assert business outcomes (exit code, stdout/stderr, and semantic spreadsheet state via `get_all_rows()` / `find_by()`), avoiding internal scraper/converter imports.
+- **Isolated Template Spreadsheets**: Use the `isolated_spreadsheet` fixture to clone a clean spreadsheet from `ACCEPTANCE_TEMPLATE_SPREADSHEET_ID` into `ACCEPTANCE_SHARED_DRIVE_ID` per test and trash it during teardown so tests never interfere with one another.
+
+#### Suite Selection Rule (Avoid Ambiguity)
+
+- Testing **edge cases of formatting, parsing, diffing, or state transitions**? → `tests/unit/`
+- Testing **a single adapter's external protocol, schema, or API error handling**? → `tests/integration/`
+- Testing **a user requirement / business condition end-to-end**? → `tests/acceptance/`
 
 > For test class organization, typing, fixture design, mocking, and `pytest` conventions, follow the `python-testing-patterns` skill (`.agents/skills/python-testing-patterns/SKILL.md`).
 
