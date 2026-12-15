@@ -606,68 +606,24 @@ def bitbucket_server() -> Generator[dict[str, Any], None, None]:
             )
 
 
-@pytest.fixture(scope="module")
-def integration_spreadsheet_id() -> str:
-    """Fixture providing the integration test spreadsheet ID from env or skipping."""
-    import os
-
-    spreadsheet_id = os.environ.get("INTEGRATION_SPREADSHEET_ID", "").strip()
-    if not spreadsheet_id:
-        pytest.skip(
-            "INTEGRATION_SPREADSHEET_ID environment variable is not set; skipping live Google Sheets integration tests."
-        )
-    return spreadsheet_id
-
-
-@pytest.fixture(scope="module")
-def gcp_credentials_path() -> str:
-    """Fixture providing path to valid GCP credentials JSON file or skipping."""
-    import os
-
-    for candidate in (
-        "gcp-key.json",
-        os.environ.get("GCP_KEY_PATH"),
-        os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"),
-        "gcp-api-keys.json",
-    ):
-        if candidate and os.path.exists(candidate):
-            return candidate
-    pytest.skip(
-        "GCP credentials file (gcp-key.json) not found; skipping live Google Sheets integration tests."
-    )
-
-
-@pytest.fixture(scope="module")
-def live_spreadsheet(gcp_credentials_path: str, integration_spreadsheet_id: str) -> Any:
-    """Fixture providing a connected Spreadsheet client for live integration tests."""
-    from gh_migration_inventory_manager.google import Credentials, Spreadsheet
-
-    creds = Credentials(credentials_path=gcp_credentials_path)
-    sheet = Spreadsheet(
-        id=integration_spreadsheet_id,
-        credentials=creds,
-        sheet_name="Inventario",
-    )
-    return sheet
+@pytest.fixture
+def live_spreadsheet(isolated_spreadsheet: Any) -> Any:
+    """Fixture providing a fresh, isolated Spreadsheet client per integration test."""
+    return isolated_spreadsheet
 
 
 @pytest.fixture
-def reset_topology_sheet(
-    gcp_credentials_path: str, integration_spreadsheet_id: str
-) -> Any:
-    """Fixture ensuring the Topology tab exists and is reset for isolated test execution."""
-    from gh_migration_inventory_manager.google import Credentials, Spreadsheet
+def reset_topology_sheet(isolated_spreadsheet: Any) -> Any:
+    """Fixture providing an isolated Topology tab client per integration test."""
+    from gh_migration_inventory_manager.google import Spreadsheet
 
-    creds = Credentials(credentials_path=gcp_credentials_path)
     sheet = Spreadsheet(
-        id=integration_spreadsheet_id,
-        credentials=creds,
+        id=isolated_spreadsheet.id,
+        credentials=isolated_spreadsheet.credentials,
         sheet_name="Topology",
     )
     sheet.ensure_sheet()
-    sheet.clear_tab()
-    yield sheet
-    sheet.clear_tab()
+    return sheet
 
 
 class _BitbucketCloudMockHandler(urllib.request.BaseHandler):

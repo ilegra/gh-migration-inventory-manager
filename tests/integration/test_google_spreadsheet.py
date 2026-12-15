@@ -12,7 +12,6 @@ from gh_migration_inventory_manager.google import (
     POLICIES_HEADERS,
     TOPOLOGY_HEADERS,
     WORKFLOW_HEADERS,
-    Credentials,
     Spreadsheet,
 )
 from gh_migration_inventory_manager.inventory import (
@@ -28,20 +27,11 @@ from gh_migration_inventory_manager.inventory import (
 from gh_migration_inventory_manager.scrap import Pipeline, PipelineType, Repository
 
 
-@pytest.fixture(scope="module")
-def live_spreadsheet(
-    gcp_credentials_path: str, integration_spreadsheet_id: str
-) -> Spreadsheet:
-    """Fixture providing an authenticated Spreadsheet client ensuring all tabs exist."""
-    credentials = Credentials(credentials_path=gcp_credentials_path)
-    sheet = Spreadsheet(
-        id=integration_spreadsheet_id,
-        credentials=credentials,
-        sheet_name="Inventario",
-    )
-    # Ensure all tabs and columns are present in the spreadsheet template before tests run
-    sheet.ensure_all_tabs()
-    return sheet
+@pytest.fixture
+def live_spreadsheet(isolated_spreadsheet: Spreadsheet) -> Spreadsheet:
+    """Fixture providing a fresh isolated Spreadsheet client ensuring all tabs exist."""
+    isolated_spreadsheet.ensure_all_tabs()
+    return isolated_spreadsheet
 
 
 def test_given_spreadsheet_template_when_ensuring_all_tabs_then_all_tabs_and_columns_are_present_in_google_sheets(
