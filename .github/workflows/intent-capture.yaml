@@ -108,6 +108,16 @@ jobs:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: ./scripts/intent-capture/build_context.sh
 
+      - name: Set up Node.js
+        if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install GitHub Copilot CLI
+        if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
+        run: npm install -g @github/copilot
+
       - name: Run Intent Capture Agent
         if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
         id: agent_run
