@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   mark-ready:
-    if: github.event.pull_request.draft == true && startsWith(github.head_ref, 'copilot/')
+    if: github.event.pull_request.draft == true && github.event.pull_request.head.repo.fork == false && startsWith(github.head_ref, 'copilot/')
     runs-on: ubuntu-24.04
     steps:
       - name: Generate App Token
