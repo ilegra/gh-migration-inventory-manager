@@ -2,7 +2,7 @@ name: Intent Capture Workflow
 
 on:
   issues:
-    types: [opened, labeled, closed]
+    types: [opened, labeled]
   issue_comment:
     types: [created]
 
@@ -16,8 +16,10 @@ permissions:
   pull-requests: write
 
 jobs:
-  cleanup-on-close:
-    if: github.event_name == 'issues' && github.event.action == 'closed'
+
+ capture-intent:
+    if: |
+      github.event_name != 'issues'
     runs-on: ubuntu-26.04
     steps:
       - name: Generate App Token
@@ -27,47 +29,12 @@ jobs:
           app-id: ${{ vars.GH_APP_ID }}
           private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
 
-      - name: Checkout repository
+      - name: Checkout base repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
           token: ${{ steps.generate-token.outputs.token }}
 
-      - name: Delete intent branch if issue closed without merged PR
-        env:
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          BRANCH="intent/issue-${ISSUE_NUMBER}"
-
-          # Check if branch exists remotely
-          if ! git ls-remote --exit-code --heads origin "${BRANCH}" >/dev/null 2>&1; then
-            echo "Branch ${BRANCH} does not exist. Nothing to clean up."
-            exit 0
-          fi
-
-          # Check if any PR referencing this issue was merged
-          MERGED_COUNT=$(gh pr list \
-            --repo "${REPO}" \
-            --state merged \
-            --search "issue ${ISSUE_NUMBER} OR #${ISSUE_NUMBER}" \
-            --json number \
-            --jq 'length')
-
-          if [ "${MERGED_COUNT}" -eq 0 ]; then
-            echo "No merged PR found for issue #${ISSUE_NUMBER}. Deleting ${BRANCH}..."
-            git push origin --delete "${BRANCH}"
-          else
-            echo "Found ${MERGED_COUNT} merged PR(s) for issue #${ISSUE_NUMBER}. Preserving ${BRANCH}."
-          fi
-
-  capture-intent:
-    if: |
-      github.event_name != 'issues' || github.event.action != 'closed'
-    runs-on: ubuntu-26.04
-    steps:
       - name: Guard event conditions and loop prevention
         id: guard
         env:
@@ -78,63 +45,7 @@ jobs:
           LABELS_JSON: ${{ toJson(github.event.issue.labels.*.name) }}
           COMMENT_ID: ${{ github.event.comment.id }}
           COMMENT_BODY: ${{ github.event.comment.body }}
-        run: |
-          set -euo pipefail
-
-          # Ignore bot comments to prevent infinite loops
-          if [[ "${ACTOR}" == "github-actions[bot]" \vert{}\vert{} "${ACTOR}" == *"copilot"* ]]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping bot actor: ${ACTOR}"
-            exit 0
-          fi
-
-          if [[ "${EVENT_NAME}" == "issues" && "${ACTION}" == "opened" ]]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [[ "${EVENT_NAME}" == "issues" && "${ACTION}" == "labeled" ]]; then
-            if [[ "${LABEL_NAME}" == "intent:capture" ]]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Ignoring label ${LABEL_NAME}"
-            exit 0
-          fi
-
-          if [[ "${EVENT_NAME}" == "issue_comment" && "${ACTION}" == "created" ]]; then
-            # Only resume when waiting on human clarification and not already locked
-            if echo "${LABELS_JSON}" | grep -q "intent:locked"; then
-              echo "run=false" >> "$GITHUB_OUTPUT"
-              echo "Issue already intent:locked; ignoring comment."
-              exit 0
-            fi
-            if echo "${LABELS_JSON}" | grep -q "intent:waiting-clarification"; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Issue not in intent:waiting-clarification state."
-            exit 0
-          fi
-
-          echo "run=false" >> "$GITHUB_OUTPUT"
-
-      - name: Generate App Token
-        if: steps.guard.outputs.run == 'true'
-        id: generate-token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ vars.GH_APP_ID }}
-          private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
-
-      - name: Checkout base repository
-        if: steps.guard.outputs.run == 'true'
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          token: ${{ steps.generate-token.outputs.token }}
+        run: ./scripts/intent-capture/guard.sh
 
       - name: Check branch existence and prepare workspace
         if: steps.guard.outputs.run == 'true'
@@ -197,44 +108,7 @@ jobs:
           COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
           COMMENT_BODY: ${{ github.event.comment.body }}
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: |
-          set -euo pipefail
-
-          # Collect recent comments for context
-          COMMENTS_JSON=$(gh issue view "${ISSUE_NUMBER}" --repo "${REPO}" --json comments)
-
-          STATE_CONTENT="null"
-          GROUNDING_CONTENT="null"
-          [[ -f "${INTENT_DIR}/state.json" ]] && STATE_CONTENT=$(cat "${INTENT_DIR}/state.json")
-          [[ -f "${INTENT_DIR}/grounding.md" ]] && GROUNDING_CONTENT=$(cat "${INTENT_DIR}/grounding.md")
-
-          cat <<EOF > /tmp/intent_prompt.txt
-          Execute the intent-capture workflow for GitHub Issue #${ISSUE_NUMBER} in repository ${REPO} on branch${BRANCH}.
-          Write ALL artifacts strictly inside ${INTENT_DIR}/ (state.json, grounding.md, and intent.md ONLY when locked).
-
-          Context:
-          - event_name: ${EVENT_NAME}
-          - branch_exists: ${BRANCH_EXISTS}
-          - issue_title: ${ISSUE_TITLE}
-          - issue_body:
-          ${ISSUE_BODY}
-
-          - latest_comment:
-            id: ${COMMENT_ID:-none}
-            author: ${COMMENT_AUTHOR:-none}
-            body: ${COMMENT_BODY:-none}
-
-          - all_issue_comments_json:
-          ${COMMENTS_JSON}
-
-          - existing_state_json:
-          ${STATE_CONTENT}
-
-          - existing_grounding_md:
-          ${GROUNDING_CONTENT}
-
-          Also write a human-facing GitHub issue comment to /tmp/issue_comment.md (do NOT commit /tmp/issue_comment.md to git).
-          EOF
+        run: ./scripts/intent-capture/build_context.sh
 
       - name: Run Intent Capture Agent
         if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
@@ -248,17 +122,3 @@ jobs:
           copilot --agent intent-capture \
             --allow-all-paths \
             -p "$(cat /tmp/intent_prompt.txt)"
-
-      - name: Enforce write boundary and validate artifacts
-        if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
-        id: validate
-        env:
-          INTENT_DIR: .intent/issue-${{ github.event.issue.number }}
-        run: |
-          set -euo pipefail
-
-          # 1. Ensure no files outside .intent/issue-<N>/ were modified or created
-          CHANGED_FILES=$(git status --porcelain | awk '{print $2}')
-          if [[ -n "${CHANGED_FILES}" ]]; then
-            OUTSIDE=$(echo "${CHANGED_FILES}" \vert{} grep -vE "^${INTENT_DIR}/" || true)
-            if [[ -
