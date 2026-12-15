@@ -127,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Invoke GitHub Copilot CLI with the custom agent definition (.github/agents/intent-capture.agent.md)
-          copilot --agent intent-capture \
+          # Invoke GitHub Copilot CLI with the custom agent definition (.github/agents/intent-specifier.agent.md)
+          copilot --agent intent-specifier \
             --allow-all-paths \
             -p "$(cat /tmp/intent_prompt.txt)"
