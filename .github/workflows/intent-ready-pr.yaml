@@ -1,0 +1,54 @@
+name: Intent Ready PR
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - ".intent/**/intent.md"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  mark-ready:
+    if: github.event.pull_request.draft == true && startsWith(github.head_ref, 'copilot/')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Sanitize PR body and mark ready for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+
+          # Confirm an intent.md file is present in the PR diff
+          if ! gh pr diff "${PR_NUMBER}" --repo "${REPO}" --name-only | grep -qE '^\.intent/issue-[0-9]+/intent\.md$'; then
+            echo "No .intent/issue-<N>/intent.md file found in PR diff; skipping."
+            exit 0
+          fi
+
+          # Replace GitHub closing keywords with neutral references so the issue stays open
+          gh pr view "${PR_NUMBER}" --repo "${REPO}" --json body -q .body > /tmp/pr_body.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          body_path = Path("/tmp/pr_body.txt")
+          original = body_path.read_text(encoding="utf-8")
+          updated = re.sub(
+              r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s*(#[0-9]+)\b",
+              r"Relates to \1",
+              original,
+              flags=re.IGNORECASE,
+          )
+          if updated != original:
+              Path("/tmp/pr_body_updated.txt").write_text(updated, encoding="utf-8")
+          PY
+
+          if [[ -f /tmp/pr_body_updated.txt ]]; then
+            gh pr edit "${PR_NUMBER}" --repo "${REPO}" --body-file /tmp/pr_body_updated.txt
+          fi
+
+          gh pr ready "${PR_NUMBER}" --repo "${REPO}"
