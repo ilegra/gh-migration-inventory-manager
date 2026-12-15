@@ -103,6 +103,7 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           REPO: ${{ github.repository }}
           BRANCH: intent/issue-${{ github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           INTENT_DIR: .intent/issue-${{ github.event.issue.number }}
           BRANCH_EXISTS: ${{ steps.branch_gate.outputs.branch_exists }}
           EVENT_NAME: ${{ github.event_name }}
@@ -128,7 +129,8 @@ jobs:
         if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
         id: agent_run
         env:
-          GH_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: |
           set -euo pipefail
 
