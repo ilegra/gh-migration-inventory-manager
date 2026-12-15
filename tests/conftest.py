@@ -1,9 +1,20 @@
 """Pytest configuration and shared fixtures."""
 
+from __future__ import annotations
+
+import logging
+import os
+import uuid
+from collections.abc import Generator
 from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from google.oauth2 import service_account
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 from gh_migration_inventory_manager.google import (
     Credentials,
@@ -15,6 +26,23 @@ from gh_migration_inventory_manager.inventory import (
     InventoryRecord,
     MigrationStatus,
 )
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Load environment variables from the repository .env file if present."""
+    del config
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip("'\"")
+        if key:
+            os.environ.setdefault(key, value)
 
 
 @pytest.fixture
@@ -52,3 +80,113 @@ def mock_spreadsheet(mock_sheets_service: MagicMock) -> Spreadsheet:
         sheet_name="Inventario",
         service=mock_sheets_service,
     )
+
+
+_logger = logging.getLogger(__name__)
+_DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive"]
+
+
+def _require_env(name: str) -> str:
+    """Return a non-empty environment variable or skip the test."""
+    value = os.environ.get(name, "").strip()
+    if not value:
+        pytest.skip(f"{name} environment variable is not set; skipping live tests.")
+    return value
+
+
+@pytest.fixture(scope="module")
+def gcp_credentials_path() -> str:
+    """Provide path to a valid GCP service account JSON file or skip."""
+    for candidate in (
+        "gcp-key.json",
+        os.environ.get("GCP_KEY_PATH"),
+        os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"),
+        "gcp-api-keys.json",
+    ):
+        if candidate and os.path.exists(candidate):
+            return candidate
+    pytest.skip("GCP credentials file not found; skipping live Google Sheets tests.")
+
+
+@pytest.fixture(scope="module")
+def _drive_service(gcp_credentials_path: str) -> Any:
+    """Build a Google Drive v3 client for provisioning isolated spreadsheets."""
+    loader: Any = service_account.Credentials.from_service_account_file
+    creds = loader(gcp_credentials_path, scopes=_DRIVE_SCOPES)
+    return build("drive", "v3", credentials=creds, cache_discovery=False)
+
+
+@pytest.fixture
+def isolated_spreadsheet(
+    gcp_credentials_path: str,
+    _drive_service: Any,
+    request: pytest.FixtureRequest,
+) -> Generator[Spreadsheet, None, None]:
+    """Provision a clean, isolated spreadsheet cloned from the official template.
+
+    Clones ``ACCEPTANCE_TEMPLATE_SPREADSHEET_ID`` into
+    ``ACCEPTANCE_SHARED_DRIVE_ID`` before each test and moves the temporary
+    spreadsheet to trash during teardown.
+    """
+    template_id = _require_env("ACCEPTANCE_TEMPLATE_SPREADSHEET_ID")
+    shared_drive_id = _require_env("ACCEPTANCE_SHARED_DRIVE_ID")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    copy_name = f"test-{request.node.name[:40]}-{timestamp}-{uuid.uuid4().hex[:8]}"
+
+    copied = (
+        _drive_service.files()
+        .copy(
+            fileId=template_id,
+            body={"name": copy_name, "parents": [shared_drive_id]},
+            supportsAllDrives=True,
+        )
+        .execute()
+    )
+    copied_id = str(copied["id"])
+    _logger.info("Created isolated test spreadsheet %s (%s)", copy_name, copied_id)
+
+    try:
+        yield Spreadsheet(
+            id=copied_id,
+            credentials=Credentials(credentials_path=gcp_credentials_path),
+            sheet_name="Inventario",
+        )
+    finally:
+        try:
+            _drive_service.files().delete(
+                fileId=copied_id,
+                supportsAllDrives=True,
+            ).execute()
+            _logger.info("Deleted isolated test spreadsheet %s", copied_id)
+        except HttpError as err:
+            status = getattr(getattr(err, "resp", None), "status", None)
+            if status in (403, 404):
+                try:
+                    _drive_service.files().update(
+                        fileId=copied_id,
+                        body={"trashed": True},
+                        supportsAllDrives=True,
+                    ).execute()
+                    _logger.warning(
+                        "Permanent delete denied (HTTP %s; Manager role required); trashed isolated test spreadsheet %s",
+                        status,
+                        copied_id,
+                    )
+                except Exception as trash_err:
+                    _logger.warning(
+                        "Failed to trash isolated test spreadsheet %s: %s",
+                        copied_id,
+                        trash_err,
+                    )
+            else:
+                _logger.warning(
+                    "Failed to delete isolated test spreadsheet %s: %s",
+                    copied_id,
+                    err,
+                )
+        except Exception as err:
+            _logger.warning(
+                "Failed to delete isolated test spreadsheet %s: %s",
+                copied_id,
+                err,
+            )

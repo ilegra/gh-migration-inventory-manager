@@ -12,7 +12,6 @@ from gh_migration_inventory_manager.google import (
     POLICIES_HEADERS,
     TOPOLOGY_HEADERS,
     WORKFLOW_HEADERS,
-    Credentials,
     Spreadsheet,
 )
 from gh_migration_inventory_manager.inventory import (
@@ -27,21 +26,12 @@ from gh_migration_inventory_manager.inventory import (
 )
 from gh_migration_inventory_manager.scrap import Pipeline, PipelineType, Repository
 
-_SPREADSHEET_ID = "1Z0PAjv8KK6WBrS2356gtR3VE0ulD1-8LM4DPQiG-Nkk"
 
-
-@pytest.fixture(scope="module")
-def live_spreadsheet(gcp_credentials_path: str) -> Spreadsheet:
-    """Fixture providing an authenticated Spreadsheet client ensuring all tabs exist."""
-    credentials = Credentials(credentials_path=gcp_credentials_path)
-    sheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
-        credentials=credentials,
-        sheet_name="Inventario",
-    )
-    # Ensure all tabs and columns are present in the spreadsheet template before tests run
-    sheet.ensure_all_tabs()
-    return sheet
+@pytest.fixture
+def live_spreadsheet(isolated_spreadsheet: Spreadsheet) -> Spreadsheet:
+    """Fixture providing a fresh isolated Spreadsheet client ensuring all tabs exist."""
+    isolated_spreadsheet.ensure_all_tabs()
+    return isolated_spreadsheet
 
 
 def test_given_spreadsheet_template_when_ensuring_all_tabs_then_all_tabs_and_columns_are_present_in_google_sheets(
@@ -54,7 +44,7 @@ def test_given_spreadsheet_template_when_ensuring_all_tabs_then_all_tabs_and_col
     res_inv = live_spreadsheet._execute(
         service.spreadsheets()
         .values()
-        .get(spreadsheetId=_SPREADSHEET_ID, range="Inventario!A1:H1")
+        .get(spreadsheetId=live_spreadsheet.id, range="Inventario!A1:H1")
     )
     inv_headers = res_inv.get("values", [[]])[0]
     assert len(inv_headers) >= 8
@@ -65,7 +55,7 @@ def test_given_spreadsheet_template_when_ensuring_all_tabs_then_all_tabs_and_col
     res_wf = live_spreadsheet._execute(
         service.spreadsheets()
         .values()
-        .get(spreadsheetId=_SPREADSHEET_ID, range="Workflows!A1:N1")
+        .get(spreadsheetId=live_spreadsheet.id, range="Workflows!A1:N1")
     )
     wf_headers = res_wf.get("values", [[]])[0]
     assert len(wf_headers) == 14
@@ -77,7 +67,7 @@ def test_given_spreadsheet_template_when_ensuring_all_tabs_then_all_tabs_and_col
     res_topo = live_spreadsheet._execute(
         service.spreadsheets()
         .values()
-        .get(spreadsheetId=_SPREADSHEET_ID, range="Topology!A1:I1")
+        .get(spreadsheetId=live_spreadsheet.id, range="Topology!A1:I1")
     )
     topo_headers = res_topo.get("values", [[]])[0]
     assert len(topo_headers) == 9
@@ -89,7 +79,7 @@ def test_given_spreadsheet_template_when_ensuring_all_tabs_then_all_tabs_and_col
     res_pol = live_spreadsheet._execute(
         service.spreadsheets()
         .values()
-        .get(spreadsheetId=_SPREADSHEET_ID, range="Policies!A1:I1")
+        .get(spreadsheetId=live_spreadsheet.id, range="Policies!A1:I1")
     )
     pol_headers = res_pol.get("values", [[]])[0]
     assert len(pol_headers) == 9
@@ -104,7 +94,7 @@ def test_given_inventario_tab_when_writing_record_then_google_api_verifies_cells
     """Validate writing to 'Inventario' tab and assert cell contents directly using Google API."""
     service = live_spreadsheet._service
     inv_sheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
+        id=live_spreadsheet.id,
         credentials=live_spreadsheet.credentials,
         sheet_name="Inventario",
     )
@@ -130,7 +120,7 @@ def test_given_inventario_tab_when_writing_record_then_google_api_verifies_cells
             service.spreadsheets()
             .values()
             .get(
-                spreadsheetId=_SPREADSHEET_ID,
+                spreadsheetId=live_spreadsheet.id,
                 range=f"Inventario!A{created_row_index}:H{created_row_index}",
             )
         )
@@ -149,7 +139,7 @@ def test_given_workflows_tab_when_writing_pipeline_then_google_api_verifies_four
     """Validate writing to 'Workflows' tab and assert all 14 cells including project/repo directly using Google API."""
     service = live_spreadsheet._service
     wf_sheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
+        id=live_spreadsheet.id,
         credentials=live_spreadsheet.credentials,
         sheet_name="Workflows",
     )
@@ -188,7 +178,7 @@ def test_given_workflows_tab_when_writing_pipeline_then_google_api_verifies_four
             service.spreadsheets()
             .values()
             .get(
-                spreadsheetId=_SPREADSHEET_ID,
+                spreadsheetId=live_spreadsheet.id,
                 range=f"Workflows!A{created_row_index}:N{created_row_index}",
             )
         )
@@ -217,7 +207,7 @@ def test_given_topology_tab_when_writing_team_then_google_api_verifies_nine_colu
     """Validate writing to 'Topology' tab and assert all 9 cells including project/repo directly using Google API."""
     service = live_spreadsheet._service
     topo_sheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
+        id=live_spreadsheet.id,
         credentials=live_spreadsheet.credentials,
         sheet_name="Topology",
     )
@@ -252,7 +242,7 @@ def test_given_topology_tab_when_writing_team_then_google_api_verifies_nine_colu
             service.spreadsheets()
             .values()
             .get(
-                spreadsheetId=_SPREADSHEET_ID,
+                spreadsheetId=live_spreadsheet.id,
                 range=f"Topology!A{created_row_index}:I{created_row_index}",
             )
         )
@@ -284,7 +274,7 @@ def test_given_topology_tab_when_writing_project_level_team_then_google_api_veri
     """Validate writing a project-level team to 'Topology' tab and assert cell 7 (project) and empty cell 8 (repository)."""
     service = live_spreadsheet._service
     topo_sheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
+        id=live_spreadsheet.id,
         credentials=live_spreadsheet.credentials,
         sheet_name="Topology",
     )
@@ -320,7 +310,7 @@ def test_given_topology_tab_when_writing_project_level_team_then_google_api_veri
             service.spreadsheets()
             .values()
             .get(
-                spreadsheetId=_SPREADSHEET_ID,
+                spreadsheetId=live_spreadsheet.id,
                 range=f"Topology!A{created_row_index}:I{created_row_index}",
             )
         )
@@ -360,7 +350,7 @@ def test_given_policies_tab_when_writing_policy_then_google_api_verifies_nine_co
     """Validate writing to 'Policies' tab and assert all 9 cells including project/repo directly using Google API."""
     service = live_spreadsheet._service
     pol_sheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
+        id=live_spreadsheet.id,
         credentials=live_spreadsheet.credentials,
         sheet_name="Policies",
     )
@@ -396,7 +386,7 @@ def test_given_policies_tab_when_writing_policy_then_google_api_verifies_nine_co
             service.spreadsheets()
             .values()
             .get(
-                spreadsheetId=_SPREADSHEET_ID,
+                spreadsheetId=live_spreadsheet.id,
                 range=f"Policies!A{created_row_index}:I{created_row_index}",
             )
         )
@@ -433,7 +423,7 @@ def test_given_all_tabs_when_querying_get_all_rows_then_data_matches_direct_goog
         ("Policies", "I"),
     ]:
         tab_sheet = Spreadsheet(
-            id=_SPREADSHEET_ID,
+            id=live_spreadsheet.id,
             credentials=live_spreadsheet.credentials,
             sheet_name=tab_name,
         )
@@ -442,7 +432,7 @@ def test_given_all_tabs_when_querying_get_all_rows_then_data_matches_direct_goog
         res = live_spreadsheet._execute(
             service.spreadsheets()
             .values()
-            .get(spreadsheetId=_SPREADSHEET_ID, range=f"{tab_name}!A2:{col_end}")
+            .get(spreadsheetId=live_spreadsheet.id, range=f"{tab_name}!A2:{col_end}")
         )
         raw_rows = res.get("values", [])
 
@@ -458,7 +448,7 @@ def test_given_pipeline_with_inferred_folder_and_config_scm_when_registering_in_
     persist accurately into the 'Workflows' tab with non-blank columns D, E, F, M, N."""
     service = live_spreadsheet._service
     wf_sheet = Spreadsheet(
-        id=_SPREADSHEET_ID,
+        id=live_spreadsheet.id,
         credentials=live_spreadsheet.credentials,
         sheet_name="Workflows",
     )
@@ -502,7 +492,7 @@ def test_given_pipeline_with_inferred_folder_and_config_scm_when_registering_in_
             service.spreadsheets()
             .values()
             .get(
-                spreadsheetId=_SPREADSHEET_ID,
+                spreadsheetId=live_spreadsheet.id,
                 range=f"Workflows!A{created_row_index}:N{created_row_index}",
             )
         )
