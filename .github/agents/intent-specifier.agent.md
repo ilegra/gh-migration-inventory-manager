@@ -5,6 +5,7 @@ tools:
   - read
   - search
   - edit
+  - shell
 ---
 
 # Role & Mission
@@ -66,11 +67,21 @@ Follow this exact sequence on every invocation:
 ### Step 3: Ambiguity Gate
 Evaluate all remaining unknowns against the Tiered Ambiguity Gate:
 - **Path A — Blocking Ambiguities > 0 (and `iteration < max_iterations`):**
-  - Update `.intent/issue-<N>/state.json` with `phase: "waiting_clarification"` and the structured `blocking_questions`.
+  - Update `.intent/issue-<N>/state.json` with `phase: "waiting_clarification"`, `last_processed_comment_id`, and structured `blocking_questions`.
   - Update `.intent/issue-<N>/grounding.md`.
   - Do **not** create `.intent/issue-<N>/intent.md`.
-  - Post a clean, scannable comment on Issue `#<N>` (via the `github` tool or workflow output) listing the blocking questions, concrete options, and recommended defaults, and swap labels to `intent:waiting-clarification`.
+  - Commit and push changes in `.intent/issue-<N>/` to branch `intent/issue-<N>` using `shell`.
+  - Reply to Issue `#<N>` using `gh issue comment` listing the blocking questions, concrete options, and recommended defaults, and add the `intent:waiting-clarification` label (`gh issue edit`).
 - **Path B — Blocking Ambiguities == 0:**
   - Proceed directly to **Step 4: Lock Gate**.
 - **Escalation Path (`iteration >= max_iterations` with unresolved blocking ambiguities):**
-  - Set `phase: "escalated"
+  - Set `phase: "escalated"` in `.intent/issue-<N>/state.json` and update `.intent/issue-<N>/grounding.md`.
+  - Commit and push changes in `.intent/issue-<N>/` to branch `intent/issue-<N>` using `shell`.
+  - Reply to Issue `#<N>` using `gh issue comment` summarizing the unresolved questions and requesting human intervention.
+
+### Step 4: Lock Gate & Delivery
+- Write `.intent/issue-<N>/intent.md` with the final locked contract (Objective, Rationale, Constraints, Scope In-Bounds & Out-of-Bounds, Assumptions, and Acceptance Criteria).
+- Update `.intent/issue-<N>/state.json` with `phase: "locked"` and `last_processed_comment_id`.
+- Stage, commit, and push `.intent/issue-<N>/` to branch `intent/issue-<N>` using `shell`.
+- Open a Pull Request from `intent/issue-<N>` targeting the repository's default branch using `gh pr create` (or reuse/update if one already exists for `intent/issue-<N>`), referencing `#<N>` in the PR body.
+- Reply to Issue `#<N>` using `gh issue comment` with the suggested approach to move forward and a link to the Pull Request, and update labels (`--add-label "intent:locked" --remove-label "intent:waiting-clarification"`).

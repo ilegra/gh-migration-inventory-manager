@@ -15,6 +15,8 @@ Write ALL artifacts strictly inside ${INTENT_DIR}/ (state.json, grounding.md, an
 
 Context:
 - event_name: ${EVENT_NAME}
+- branch: ${BRANCH}
+- default_branch: ${DEFAULT_BRANCH}
 - branch_exists: ${BRANCH_EXISTS}
 - issue_title: ${ISSUE_TITLE}
 - issue_body:
@@ -34,5 +36,5 @@ ${STATE_CONTENT}
 - existing_grounding_md:
 ${GROUNDING_CONTENT}
 
-Also write a human-facing GitHub issue comment to /tmp/issue_comment.md (do NOT commit /tmp/issue_comment.md to git).
+When finished, commit and push your changes in ${INTENT_DIR}/ to branch ${BRANCH}, reply to Issue #${ISSUE_NUMBER} via \`gh issue comment\`, and if locked, open a Pull Request against ${DEFAULT_BRANCH} referencing #${ISSUE_NUMBER}.
 EOF

@@ -51,6 +51,7 @@ jobs:
         id: branch_gate
         env:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           EVENT_NAME: ${{ github.event_name }}
           COMMENT_ID: ${{ github.event.comment.id }}
         run: |
@@ -74,6 +75,8 @@ jobs:
             fi
           else
             echo "branch_exists=false" >> "$GITHUB_OUTPUT"
+            git branch -f "${BRANCH}" "origin/${DEFAULT_BRANCH}"
+            git push -u origin "${BRANCH}"
           fi
 
           echo "already_processed=false" >> "$GITHUB_OUTPUT"
@@ -82,8 +85,6 @@ jobs:
         if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
         env:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          BRANCH_EXISTS: ${{ steps.branch_gate.outputs.branch_exists }}
         run: |
           set -euo pipefail
           BRANCH="intent/issue-${ISSUE_NUMBER}"
@@ -92,12 +93,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          if [[ "${BRANCH_EXISTS}" == "true" ]]; then
-            git checkout -B "${BRANCH}" "origin/${BRANCH}"
-          else
-            git checkout -B "${BRANCH}" "origin/${DEFAULT_BRANCH}"
-            mkdir -p "${INTENT_DIR}"
-          fi
+          git checkout -B "${BRANCH}" "origin/${BRANCH}"
+          mkdir -p "${INTENT_DIR}"
 
       - name: Build context payload
         if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
@@ -106,6 +103,7 @@ jobs:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           REPO: ${{ github.repository }}
           BRANCH: intent/issue-${{ github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           INTENT_DIR: .intent/issue-${{ github.event.issue.number }}
           BRANCH_EXISTS: ${{ steps.branch_gate.outputs.branch_exists }}
           EVENT_NAME: ${{ github.event_name }}
@@ -131,7 +129,8 @@ jobs:
         if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
         id: agent_run
         env:
-          GH_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: |
           set -euo pipefail
 
