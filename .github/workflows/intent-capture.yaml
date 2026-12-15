@@ -17,9 +17,7 @@ permissions:
 
 jobs:
 
- capture-intent:
-    if: |
-      github.event_name != 'issues'
+  capture-intent:
     runs-on: ubuntu-26.04
     steps:
       - name: Generate App Token
