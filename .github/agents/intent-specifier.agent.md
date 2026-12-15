@@ -5,7 +5,6 @@ tools:
   - read
   - search
   - edit
-  - github
 ---
 
 # Role & Mission

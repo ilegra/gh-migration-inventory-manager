@@ -181,9 +181,9 @@ jobs:
             --add-label "intent:in-progress" \
             --remove-label "intent:waiting-clarification" || true
 
-      - name: Build context payload and run Intent Capture Agent
+      - name: Build context payload
         if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
-        id: agent_run
+        id: build_context
         env:
           ISSUE_NUMBER: ${{ github.event.issue.number }}
           REPO: ${{ github.repository }}
@@ -196,7 +196,7 @@ jobs:
           COMMENT_ID: ${{ github.event.comment.id }}
           COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
           COMMENT_BODY: ${{ github.event.comment.body }}
-          GH_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
         run: |
           set -euo pipefail
 
@@ -235,6 +235,14 @@ jobs:
 
           Also write a human-facing GitHub issue comment to /tmp/issue_comment.md (do NOT commit /tmp/issue_comment.md to git).
           EOF
+
+      - name: Run Intent Capture Agent
+        if: steps.guard.outputs.run == 'true' && steps.branch_gate.outputs.already_processed != 'true'
+        id: agent_run
+        env:
+          GH_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
 
           # Invoke GitHub Copilot CLI with the custom agent definition (.github/agents/intent-capture.agent.md)
           copilot --agent intent-capture \
