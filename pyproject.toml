@@ -72,3 +72,6 @@ disallow_untyped_calls = false
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = "-v --strict-markers"
+markers = [
+    "acceptance: Product-owner / requirement-driven end-to-end acceptance tests",
+]
