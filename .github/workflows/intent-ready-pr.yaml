@@ -1,7 +1,7 @@
 name: Intent Ready PR
 
 on:
-  pull_request:
+  pull_request_target:
     types: [opened, synchronize]
     paths:
       - ".intent/**/intent.md"
@@ -16,9 +16,16 @@ jobs:
     if: github.event.pull_request.draft == true && startsWith(github.head_ref, 'copilot/')
     runs-on: ubuntu-24.04
     steps:
+      - name: Generate App Token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
+
       - name: Apply issue labels, sanitize PR body, and mark ready
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.head_ref }}
