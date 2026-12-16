@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ -z "${GH_TOKEN}" ]]; then
-  echo "COPILOT_ASSIGN_TOKEN secret is not configured; skipping."
+  echo "COPILOT_GITHUB_TOKEN secret is not configured; skipping."
   exit 1
 fi
 
