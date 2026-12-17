@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -1323,7 +1323,7 @@ class TestBitbucketCloudCoverageAndBranching:
         mock_client.get_repository_files.assert_not_called()
         assert len(repos) == 5
         assert repos[0].stacks == [Stack.PYTHON]
-        assert repos[0].last_commit == datetime(2026, 11, 2, 12, 0, tzinfo=timezone.utc)
+        assert repos[0].last_commit == datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
         assert repos[1].stacks == [Stack.TYPESCRIPT]
         assert Stack.C_SHARP in repos[2].stacks
         assert Stack.TERRAFORM in repos[3].stacks

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -99,7 +99,7 @@ def test_given_valid_projects_and_repos_when_scraping_then_returns_canonical_rep
     assert repo.organization == "bitbucket.corp.local"
     assert repo.url == "https://bitbucket.corp.local/scm/core/auth-service.git"
     assert repo.default_branch == "main"
-    assert repo.last_commit == datetime(2021, 1, 1, 0, 0, tzinfo=timezone.utc)
+    assert repo.last_commit == datetime(2021, 1, 1, 0, 0, tzinfo=UTC)
     assert repo.stacks == [Stack.JAVA]
     assert repo.metadata["id"] == 101
     assert repo.metadata["public"] is True

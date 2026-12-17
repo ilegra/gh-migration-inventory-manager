@@ -6,7 +6,7 @@ import logging
 import os
 import uuid
 from collections.abc import Generator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -52,8 +52,8 @@ def sample_record() -> InventoryRecord:
         name="test-org/sample-repo",
         project="sample-project",
         stack="Python",
-        last_commit=datetime(2026, 10, 10, tzinfo=timezone.utc),
-        gh_migratation=datetime(2026, 10, 1, tzinfo=timezone.utc),
+        last_commit=datetime(2026, 10, 10, tzinfo=UTC),
+        gh_migratation=datetime(2026, 10, 1, tzinfo=UTC),
         origin_deactivation=None,
         migration_status=MigrationStatus.ACTIVE_IN_BOTH,
     )
@@ -130,7 +130,7 @@ def isolated_spreadsheet(
     """
     template_id = _require_env("ACCEPTANCE_TEMPLATE_SPREADSHEET_ID")
     shared_drive_id = _require_env("ACCEPTANCE_SHARED_DRIVE_ID")
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     copy_name = f"test-{request.node.name[:40]}-{timestamp}-{uuid.uuid4().hex[:8]}"
 
     copied = (

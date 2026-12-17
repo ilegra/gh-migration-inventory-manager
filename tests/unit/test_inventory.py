@@ -1,6 +1,6 @@
 """Unit tests for Inventory (Iventory) and inventory models/entities."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -60,13 +60,13 @@ def test_given_inventory_record_when_accessing_migration_month_then_computes_for
     """Test InventoryRecord properties and aliases."""
     record = InventoryRecord(
         name="org/repo",
-        gh_migratation=datetime(2026, 10, 15, tzinfo=timezone.utc),
+        gh_migratation=datetime(2026, 10, 15, tzinfo=UTC),
     )
     assert record.gh_migration == record.gh_migratation
     assert record.migration_month == "Outubro/2026"
 
-    record.gh_migration = datetime(2026, 11, 1, tzinfo=timezone.utc)
-    assert record.gh_migratation == datetime(2026, 11, 1, tzinfo=timezone.utc)
+    record.gh_migration = datetime(2026, 11, 1, tzinfo=UTC)
+    assert record.gh_migratation == datetime(2026, 11, 1, tzinfo=UTC)
 
 
 def test_given_none_or_datetime_when_formatting_migration_month_then_returns_formatted_string() -> (
@@ -175,12 +175,12 @@ def test_given_existing_waiting_record_when_updating_to_migrated_then_sets_migra
     """Test updating existing entry: changes status and assumes origin_deactivation."""
     mock_spreadsheet = MagicMock(spec=Spreadsheet)
 
-    original_migration_date = datetime(2026, 9, 15, tzinfo=timezone.utc)
+    original_migration_date = datetime(2026, 9, 15, tzinfo=UTC)
     existing_record = InventoryRecord(
         name="org/existing-service",
         project="billing-app",
         stack="Python",
-        last_commit=datetime(2026, 9, 10, tzinfo=timezone.utc),
+        last_commit=datetime(2026, 9, 10, tzinfo=UTC),
         gh_migratation=original_migration_date,
         origin_deactivation=None,
         migration_status=MigrationStatus.ACTIVE_IN_BOTH,
@@ -222,8 +222,8 @@ def test_given_migrated_record_when_reverting_to_waiting_then_resets_dates_to_no
     mock_spreadsheet = MagicMock(spec=Spreadsheet)
     existing_record = InventoryRecord(
         name="org/reverted-service",
-        gh_migratation=datetime(2026, 10, 1, tzinfo=timezone.utc),
-        origin_deactivation=datetime(2026, 10, 10, tzinfo=timezone.utc),
+        gh_migratation=datetime(2026, 10, 1, tzinfo=UTC),
+        origin_deactivation=datetime(2026, 10, 10, tzinfo=UTC),
         migration_status=MigrationStatus.MIGRATED,
     )
     mock_spreadsheet.find_by.return_value = [
@@ -518,7 +518,7 @@ def test_given_repository_primitives_when_registering_repository_then_creates_ne
     mock_spreadsheet.find_by.return_value = []
     mock_spreadsheet.add.side_effect = lambda row: row
 
-    commit_time = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    commit_time = datetime(2026, 10, 15, tzinfo=UTC)
     inventory = Inventory(spreadsheet=mock_spreadsheet)
 
     record = inventory.register_repository(
@@ -566,15 +566,15 @@ def test_given_existing_repository_when_registering_then_preserves_status_and_mi
     """Test register_repository strictly preserves migration status and dates."""
     mock_spreadsheet = MagicMock(spec=Spreadsheet)
 
-    original_migration_date = datetime(2026, 8, 1, tzinfo=timezone.utc)
-    original_deactivation_date = datetime(2026, 8, 15, tzinfo=timezone.utc)
+    original_migration_date = datetime(2026, 8, 1, tzinfo=UTC)
+    original_deactivation_date = datetime(2026, 8, 15, tzinfo=UTC)
     existing_row = Row(
         row_index=7,
         data={
             "name": "existing-app",
             "project": "old-proj",
             "stack": "Java",
-            "last_commit": datetime(2026, 7, 1, tzinfo=timezone.utc),
+            "last_commit": datetime(2026, 7, 1, tzinfo=UTC),
             "gh_migratation": original_migration_date,
             "origin_deactivation": original_deactivation_date,
             "migration_status": MigrationStatus.MIGRATED,
@@ -584,7 +584,7 @@ def test_given_existing_repository_when_registering_then_preserves_status_and_mi
     mock_spreadsheet.update_row.side_effect = lambda row: row
 
     inventory = Inventory(spreadsheet=mock_spreadsheet)
-    new_commit = datetime(2026, 10, 18, tzinfo=timezone.utc)
+    new_commit = datetime(2026, 10, 18, tzinfo=UTC)
 
     updated = inventory.register_repository(
         name="existing-app",
@@ -622,7 +622,7 @@ def test_given_repository_domain_object_when_registering_then_creates_matching_r
         name = "duck-typed-repo"
         project = "duck-proj"
         stacks = [DummyStack("python"), DummyStack("bash")]
-        last_commit = datetime(2026, 9, 20, tzinfo=timezone.utc)
+        last_commit = datetime(2026, 9, 20, tzinfo=UTC)
 
     inventory = Inventory(spreadsheet=mock_spreadsheet)
     record = inventory.register_repository(DummyRepo())
@@ -631,7 +631,7 @@ def test_given_repository_domain_object_when_registering_then_creates_matching_r
     assert record.project == "duck-proj"
     assert "Python" in record.stack
     assert "Bash" in record.stack
-    assert record.last_commit == datetime(2026, 9, 20, tzinfo=timezone.utc)
+    assert record.last_commit == datetime(2026, 9, 20, tzinfo=UTC)
     assert record.migration_status == MigrationStatus.WAITTING
 
 

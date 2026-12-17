@@ -21,6 +21,11 @@ on:
         required: false
         default: false
         type: boolean
+      agent:
+        description: "Agent identifier posting the reply (intent-specifier or acceptance-tester)"
+        required: false
+        default: "intent-specifier"
+        type: string
 
 permissions:
   contents: read
@@ -47,4 +52,5 @@ jobs:
           REPLY_BODY: ${{ inputs.body }}
           REPLY_LABELS: ${{ inputs.labels }}
           AWAITING_REPLY: ${{ inputs.awaiting_reply }}
+          AGENT_NAME: ${{ inputs.agent }}
         run: python3 scripts/issue-reply/issue_reply.py

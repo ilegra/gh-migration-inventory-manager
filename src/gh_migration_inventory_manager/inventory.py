@@ -7,8 +7,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -75,7 +75,7 @@ def format_migration_month(dt: datetime | None) -> str:
     return f"{month_name}/{dt.year}" if month_name else ""
 
 
-class MigrationStatus(str, Enum):
+class MigrationStatus(StrEnum):
     """Status representing the state of an inventory item during migration."""
 
     WAITTING = "waitting"
@@ -485,7 +485,7 @@ class Inventory(_CacheableInventoryMixin):
     ) -> None:
         """Update migration timestamps based on transition status."""
         if status in (MigrationStatus.ACTIVE_IN_BOTH, MigrationStatus.MIGRATED):
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if record.gh_migratation is None:
                 record.gh_migratation = now
             if (

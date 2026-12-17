@@ -6,7 +6,7 @@ import argparse
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -208,7 +208,7 @@ def test_given_declarative_pipeline_job_when_scraping_then_resolves_pipeline_wit
     """Test scraping a declarative pipeline job extracts SCM repository and Jenkinsfile."""
     mock_transport = MagicMock(spec=JenkinsTransport)
     mock_transport.base_url = "http://jenkins:8080"
-    now_ts = int(datetime.now(timezone.utc).timestamp() * 1000)
+    now_ts = int(datetime.now(UTC).timestamp() * 1000)
     mock_transport.get_json.return_value = {
         "jobs": [
             {
@@ -407,7 +407,7 @@ def test_given_stale_job_exceeding_staleness_threshold_when_scraping_then_tags_s
     mock_transport = MagicMock(spec=JenkinsTransport)
     mock_transport.base_url = "http://jenkins:8080"
     # Build from 2020 (over 6 years old)
-    old_timestamp = int(datetime(2020, 1, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    old_timestamp = int(datetime(2020, 1, 1, tzinfo=UTC).timestamp() * 1000)
 
     mock_transport.get_json.return_value = {
         "jobs": [

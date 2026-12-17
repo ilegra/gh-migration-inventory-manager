@@ -6,7 +6,7 @@ authors = [
     { name = "ilegra" }
 ]
 readme = "README.md"
-requires-python = ">=3.10,<3.13"
+requires-python = ">=3.11,<3.13"
 dependencies = [
     "google-api-python-client>=2.204.1",
     "google-auth>=2.63.6",
@@ -27,6 +27,7 @@ ruff = "^0.17.7"
 mypy = "^2.4.1"
 bandit = "^1.7.10"
 pre-commit = "^4.0.0"
+pytestarch = "^5.1.1"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
@@ -34,8 +35,8 @@ build-backend = "poetry.core.masonry.api"
 
 [tool.ruff]
 line-length = 88
-target-version = "py310"
-src = ["src", "tests"]
+target-version = "py311"
+src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
 select = [
@@ -56,20 +57,21 @@ quote-style = "double"
 indent-style = "space"
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 mypy_path = "src"
 strict = true
 warn_return_any = true
 warn_unused_configs = true
 
 [[tool.mypy.overrides]]
-module = ["googleapiclient.*", "google.oauth2.*"]
+module = ["googleapiclient.*", "google.oauth2.*", "pytestarch.*"]
 ignore_missing_imports = true
 disallow_untyped_calls = false
 
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 python_files = ["test_*.py"]
 addopts = "-v --strict-markers"
 markers = [

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -25,7 +25,7 @@ def test_given_repository_with_stacks_when_converting_then_returns_inventory_rec
         name="billing-service",
         project="fintech",
         stacks=[Stack.PYTHON, Stack.TYPESCRIPT],
-        last_commit=datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc),
+        last_commit=datetime(2026, 10, 15, 12, 0, tzinfo=UTC),
     )
 
     record = converter.to_inventory_record(repo)
@@ -34,7 +34,7 @@ def test_given_repository_with_stacks_when_converting_then_returns_inventory_rec
     assert record.name == "billing-service"
     assert record.project == "fintech"
     assert record.stack == "Python, TypeScript"
-    assert record.last_commit == datetime(2026, 10, 15, 12, 0, tzinfo=timezone.utc)
+    assert record.last_commit == datetime(2026, 10, 15, 12, 0, tzinfo=UTC)
     assert record.migration_status == MigrationStatus.WAITTING
 
 
