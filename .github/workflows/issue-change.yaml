@@ -16,7 +16,8 @@ jobs:
       github.event.issue.state == 'open' &&
       github.event.comment.user.type != 'Bot' &&
       !contains(github.event.comment.body, '<!-- intent-specifier-agent -->') &&
-      contains(join(github.event.issue.assignees.*.login, ','), 'Copilot')
+      contains(join(github.event.issue.assignees.*.login, ','), 'Copilot') &&
+      contains(join(github.event.issue.labels.*.name, ','), ':awaiting-reply')
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
