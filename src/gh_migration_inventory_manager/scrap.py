@@ -5,13 +5,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Protocol, TypeVar, runtime_checkable
 
 T = TypeVar("T")
 
 
-class Stack(str, Enum):
+class Stack(StrEnum):
     """Technology stack or language identified for a repository."""
 
     JAVA = "java"
@@ -45,7 +45,7 @@ class Repository:
         return "/".join(parts) if parts else self.name
 
 
-class PipelineType(str, Enum):
+class PipelineType(StrEnum):
     """Execution model or configuration paradigm of a CI/CD pipeline."""
 
     DECLARATIVE = "declarative"
@@ -57,7 +57,7 @@ class PipelineType(str, Enum):
     UNKNOWN = "unknown"
 
 
-class PipelineTrigger(str, Enum):
+class PipelineTrigger(StrEnum):
     """Trigger mechanisms initiating pipeline execution."""
 
     PUSH = "push"
@@ -70,7 +70,7 @@ class PipelineTrigger(str, Enum):
     UNKNOWN = "unknown"
 
 
-class NormalizedRole(str, Enum):
+class NormalizedRole(StrEnum):
     """Normalized GitHub-targetable permission archetype."""
 
     ADMIN = "Admin"
@@ -120,7 +120,7 @@ def normalize_role(role: Any) -> NormalizedRole:
     )
 
 
-class NormalizedRuleType(str, Enum):
+class NormalizedRuleType(StrEnum):
     """Canonical GitHub Ruleset rule archetype.
 
     Distinguishes between three non-rule classifications:

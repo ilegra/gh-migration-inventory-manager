@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import urllib.error
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -68,7 +68,7 @@ class TestSvnRepositoryScraperStandardLayout:
         self,
     ) -> None:
         base_url = "http://svn.example.com/svn/sample-repo"
-        now = datetime(2026, 10, 16, 15, 30, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 10, 16, 15, 30, 0, tzinfo=UTC)
 
         root_entries = [
             SvnEntry(
@@ -131,8 +131,8 @@ class TestSvnRepositoryScraperMultiProjectLayout:
         self,
     ) -> None:
         base_url = "http://svn.example.com/svn/mono-repo"
-        time_a = datetime(2026, 10, 10, 10, 0, 0, tzinfo=timezone.utc)
-        time_b = datetime(2026, 10, 12, 12, 0, 0, tzinfo=timezone.utc)
+        time_a = datetime(2026, 10, 10, 10, 0, 0, tzinfo=UTC)
+        time_b = datetime(2026, 10, 12, 12, 0, 0, tzinfo=UTC)
 
         root_entries = [
             SvnEntry(
@@ -229,7 +229,7 @@ class TestSvnRepositoryScraperFlatLayout:
         self,
     ) -> None:
         base_url = "http://svn.example.com/svn/scripts-repo"
-        now = datetime(2026, 10, 15, 8, 0, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 10, 15, 8, 0, 0, tzinfo=UTC)
 
         root_entries = [
             SvnEntry(
@@ -274,7 +274,7 @@ class TestSvnRepositoryScraperCollectionLayout:
         self,
     ) -> None:
         collection_url = "http://svn.example.com/svn"
-        now = datetime(2026, 10, 16, 10, 0, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 10, 16, 10, 0, 0, tzinfo=UTC)
 
         collection_entries = [
             SvnEntry(name="app-one", path="app-one", is_directory=True),

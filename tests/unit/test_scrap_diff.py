@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -76,10 +76,10 @@ def test_given_mix_of_new_and_modified_repositories_when_computing_diff_then_par
                 "name": "repo-a",
                 "project": "proj-1",
                 "stack": "Java",
-                "last_commit": datetime(2026, 1, 1, tzinfo=timezone.utc),
+                "last_commit": datetime(2026, 1, 1, tzinfo=UTC),
                 "migration_status": MigrationStatus.MIGRATED,
-                "gh_migratation": datetime(2026, 1, 5, tzinfo=timezone.utc),
-                "origin_deactivation": datetime(2026, 1, 10, tzinfo=timezone.utc),
+                "gh_migratation": datetime(2026, 1, 5, tzinfo=UTC),
+                "origin_deactivation": datetime(2026, 1, 10, tzinfo=UTC),
             },
         ),
         Row(
@@ -88,7 +88,7 @@ def test_given_mix_of_new_and_modified_repositories_when_computing_diff_then_par
                 "name": "repo-b",
                 "project": "proj-1",
                 "stack": "Python",
-                "last_commit": datetime(2026, 2, 1, tzinfo=timezone.utc),
+                "last_commit": datetime(2026, 2, 1, tzinfo=UTC),
                 "migration_status": MigrationStatus.ACTIVE_IN_BOTH,
             },
         ),
@@ -100,14 +100,14 @@ def test_given_mix_of_new_and_modified_repositories_when_computing_diff_then_par
             name="repo-a",
             project="proj-1",
             stack="Java, Kotlin",
-            last_commit=datetime(2026, 3, 1, tzinfo=timezone.utc),
+            last_commit=datetime(2026, 3, 1, tzinfo=UTC),
         ),
         # repo-b is unchanged -> should be in unchanged
         InventoryRecord(
             name="repo-b",
             project="proj-1",
             stack="Python",
-            last_commit=datetime(2026, 2, 1, tzinfo=timezone.utc),
+            last_commit=datetime(2026, 2, 1, tzinfo=UTC),
         ),
         # repo-c is new -> should be in to_add
         InventoryRecord(
@@ -137,8 +137,8 @@ def test_given_existing_repository_with_migrated_status_when_computing_diff_then
 ):
     differ = RepositoryDiffer()
 
-    original_mig_date = datetime(2026, 5, 10, tzinfo=timezone.utc)
-    original_deact_date = datetime(2026, 5, 20, tzinfo=timezone.utc)
+    original_mig_date = datetime(2026, 5, 10, tzinfo=UTC)
+    original_deact_date = datetime(2026, 5, 20, tzinfo=UTC)
 
     existing_rows = [
         Row(

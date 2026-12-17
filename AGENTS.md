@@ -76,8 +76,15 @@ tests/
 #### Acceptance Tests (`tests/acceptance/`)
 
 - **Requirement-Driven (ATDD)**: Acceptance tests are written prior to implementation based strictly on user requirements / Product Owner acceptance criteria, marked with `@pytest.mark.acceptance`, and named using `test_given_<precondition>_when_<action>_then_<outcome>`.
-- **User-Facing Boundary**: Exercise the system exclusively through its user-facing boundary (the CLI via `build_parser()` + `run_cli()` or subprocess) and assert business outcomes (exit code, stdout/stderr, and semantic spreadsheet state via `get_all_rows()` / `find_by()`), avoiding internal scraper/converter imports.
+- **User-Facing Boundary**: Exercise the system exclusively through its user-facing boundary (Mode 1 CLI via `build_parser()` + `run_cli()` without internal DI overrides, or Mode 2 public library APIs) and assert business outcomes (exit code, stdout/stderr, and semantic spreadsheet state via `get_all_rows()` / `find_by()`), avoiding internal scraper/converter imports. Enforced offline by `tests/acceptance/test_architectural_guards.py`.
 - **Isolated Template Spreadsheets**: Use the `isolated_spreadsheet` fixture to clone a clean spreadsheet from `ACCEPTANCE_TEMPLATE_SPREADSHEET_ID` into `ACCEPTANCE_SHARED_DRIVE_ID` per test and trash it during teardown so tests never interfere with one another.
+- **Zero-Skip Rule**: Fixtures skip when `ACCEPTANCE_TEMPLATE_SPREADSHEET_ID`, `ACCEPTANCE_SHARED_DRIVE_ID`, GCP credentials, or Docker are missing. A `SKIPPED` result must **never** be treated as passing or as a valid Red State (`0 skipped` required).
+- **Frozen Contract Rule**: Once merged into a feature branch, downstream implementation agents must treat `tests/acceptance/` as immutable acceptance criteria and never weaken or delete assertions to force a green build.
+- **Documentation Lookup (`README.md`)**: Retrieve operational details from `README.md` rather than duplicating them here:
+  - Operational modes & main public interfaces: `## Two Core Modes of Operation` and `## Updating and Querying the Inventory (Embedded Python Library)`
+  - Command-line examples & CLI flags: `## Platform Extraction Guides (CLI Discovery)` and `## Scraper CLI Options Reference`
+  - Spreadsheet tabs & column schemas: `## Spreadsheet Structure & Schemas`
+  - How to run quality gates, architectural guards, and test suites: `## Running Quality Checks & Tests`
 
 #### Suite Selection Rule (Avoid Ambiguity)
 

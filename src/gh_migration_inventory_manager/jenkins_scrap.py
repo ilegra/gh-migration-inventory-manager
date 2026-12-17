@@ -10,7 +10,7 @@ import threading
 import urllib.parse
 import xml.etree.ElementTree as ET  # nosec B405
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
 import urllib3
@@ -861,7 +861,7 @@ class JenkinsPipelineScraper(PipelineScraper):
         pipelines: list[Pipeline] = []
         leaf_jobs: list[tuple[dict[str, Any], str]] = []
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         for job in raw_jobs:
             if not isinstance(job, dict):
@@ -939,9 +939,7 @@ class JenkinsPipelineScraper(PipelineScraper):
             ts_millis = last_build.get("timestamp")
             last_build_dt: datetime | None = None
             if ts_millis and isinstance(ts_millis, int | float):
-                last_build_dt = datetime.fromtimestamp(
-                    ts_millis / 1000.0, tz=timezone.utc
-                )
+                last_build_dt = datetime.fromtimestamp(ts_millis / 1000.0, tz=UTC)
 
             last_status = last_build.get("result")
             disabled = bool(job.get("disabled", False))

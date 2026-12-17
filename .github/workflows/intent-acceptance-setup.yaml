@@ -1,0 +1,72 @@
+name: Intent Acceptance Setup
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - ".intent/issue-*/intent.md"
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Parent GitHub issue number with a locked .intent/issue-<N>/intent.md on main"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: acceptance-setup-${{ inputs.issue_number || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  setup-acceptance:
+    name: Provision Feature Branch, Sub-Issue & Assign Acceptance Tester
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Generate App Token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
+
+      - name: Resolve Changed Intent Issue
+        id: resolve
+        env:
+          INPUT_ISSUE: ${{ inputs.issue_number }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${INPUT_ISSUE}" ]]; then
+            ISSUE_NUMBER="${INPUT_ISSUE}"
+            INTENT_PATH=".intent/issue-${ISSUE_NUMBER}/intent.md"
+          else
+            INTENT_PATH=$(git diff-tree --no-commit-id --name-only -r HEAD | grep -E '^\.intent/issue-[0-9]+/intent\.md$' | head -n 1 || true)
+            if [[ -z "${INTENT_PATH}" ]]; then
+              echo "No .intent/issue-<N>/intent.md file found in push commit; skipping."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            ISSUE_NUMBER=$(echo "${INTENT_PATH}" | sed -E 's|^\.intent/issue-([0-9]+)/intent\.md$|\1|')
+          fi
+
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "issue_number=${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "intent_path=${INTENT_PATH}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Feature Branch, Draft PR, Sub-Issue & Assign Agent
+        if: steps.resolve.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ steps.resolve.outputs.issue_number }}
+          INTENT_PATH: ${{ steps.resolve.outputs.intent_path }}
+        run: python3 -m scripts.acceptance.setup_acceptance_workflow

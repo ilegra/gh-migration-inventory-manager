@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -21,7 +21,7 @@ def test_given_valid_pipeline_when_converting_to_record_then_populates_all_field
 ):
     """Test standard pipeline model maps into a PipelineRecord correctly."""
     converter = PipelineConverter()
-    build_time = datetime(2026, 10, 27, 12, 0, 0, tzinfo=timezone.utc)
+    build_time = datetime(2026, 10, 27, 12, 0, 0, tzinfo=UTC)
     pipeline = Pipeline(
         name="payment-service-build",
         platform="jenkins",

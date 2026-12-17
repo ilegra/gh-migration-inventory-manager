@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -35,8 +35,8 @@ def test_given_valid_row_data_when_adding_new_row_then_appends_to_sheet_and_retu
         name="backend-service",
         project="core-platform",
         stack="Go",
-        last_commit=datetime(2026, 10, 15, tzinfo=timezone.utc),
-        gh_migratation=datetime(2026, 10, 1, tzinfo=timezone.utc),
+        last_commit=datetime(2026, 10, 15, tzinfo=UTC),
+        gh_migratation=datetime(2026, 10, 1, tzinfo=UTC),
         origin_deactivation=None,
         migration_status=MigrationStatus.ACTIVE_IN_BOTH,
     )
@@ -72,9 +72,9 @@ def test_given_valid_row_with_index_when_updating_row_then_updates_sheet_values(
         name="frontend-app",
         project="web-portal",
         stack="TypeScript",
-        last_commit=datetime(2026, 10, 12, tzinfo=timezone.utc),
-        gh_migratation=datetime(2026, 10, 5, tzinfo=timezone.utc),
-        origin_deactivation=datetime(2026, 10, 12, tzinfo=timezone.utc),
+        last_commit=datetime(2026, 10, 12, tzinfo=UTC),
+        gh_migratation=datetime(2026, 10, 5, tzinfo=UTC),
+        origin_deactivation=datetime(2026, 10, 12, tzinfo=UTC),
         migration_status=MigrationStatus.MIGRATED,
     )
     row = RowConverter.from_inventory_record(record, row_index=5)
@@ -219,9 +219,9 @@ def test_given_fully_populated_inventory_record_when_converting_to_row_then_maps
         name="full-repo",
         project="full-project",
         stack="Rust",
-        last_commit=datetime(2026, 8, 1, tzinfo=timezone.utc),
-        gh_migratation=datetime(2026, 8, 15, tzinfo=timezone.utc),
-        origin_deactivation=datetime(2026, 8, 20, tzinfo=timezone.utc),
+        last_commit=datetime(2026, 8, 1, tzinfo=UTC),
+        gh_migratation=datetime(2026, 8, 15, tzinfo=UTC),
+        origin_deactivation=datetime(2026, 8, 20, tzinfo=UTC),
         migration_status=MigrationStatus.MIGRATED,
     )
     row = RowConverter.from_inventory_record(record, row_index=42)
@@ -229,9 +229,9 @@ def test_given_fully_populated_inventory_record_when_converting_to_row_then_maps
     assert row.data["project"] == "full-project"
     assert row.data["name"] == "full-repo"
     assert row.data["stack"] == "Rust"
-    assert row.data["last_commit"] == datetime(2026, 8, 1, tzinfo=timezone.utc)
-    assert row.data["gh_migratation"] == datetime(2026, 8, 15, tzinfo=timezone.utc)
-    assert row.data["origin_deactivation"] == datetime(2026, 8, 20, tzinfo=timezone.utc)
+    assert row.data["last_commit"] == datetime(2026, 8, 1, tzinfo=UTC)
+    assert row.data["gh_migratation"] == datetime(2026, 8, 15, tzinfo=UTC)
+    assert row.data["origin_deactivation"] == datetime(2026, 8, 20, tzinfo=UTC)
     assert row.data["migration_status"] == MigrationStatus.MIGRATED
     assert row.data["migration_month"] == "Agosto/2026"
     assert row.values == []
@@ -250,7 +250,7 @@ def test_given_sheet_row_when_converting_to_inventory_record_then_maps_all_field
     None
 ):
     """Test RowConverter.to_inventory_record correctly builds InventoryRecord."""
-    now = datetime(2026, 10, 15, tzinfo=timezone.utc)
+    now = datetime(2026, 10, 15, tzinfo=UTC)
     row = Row(
         row_index=1,
         data={
@@ -326,7 +326,7 @@ def test_given_row_with_migration_date_when_converting_to_inventory_record_then_
     None
 ):
     """Test RowConverter.to_inventory_record resolves gh_migration key alias."""
-    dt = datetime(2026, 9, 1, tzinfo=timezone.utc)
+    dt = datetime(2026, 9, 1, tzinfo=UTC)
     row = Row(data={"name": "alias-repo", "gh_migration": dt})
     record = RowConverter.to_inventory_record(row)
     assert record.gh_migratation == dt
@@ -424,8 +424,8 @@ def test_given_none_dates_when_adding_row_then_formats_as_empty_sheet_cells(
     row = Row(
         data={
             "name": "date-repo",
-            "last_commit": datetime(2026, 5, 20, tzinfo=timezone.utc),
-            "gh_migration": datetime(2026, 6, 15, tzinfo=timezone.utc),
+            "last_commit": datetime(2026, 5, 20, tzinfo=UTC),
+            "gh_migration": datetime(2026, 6, 15, tzinfo=UTC),
             "origin_deactivation": None,
         }
     )
@@ -449,7 +449,7 @@ def test_given_explicit_migration_month_when_adding_row_then_preserves_month_val
     row = Row(
         data={
             "name": "custom-month-repo",
-            "gh_migration": datetime(2026, 6, 15, tzinfo=timezone.utc),
+            "gh_migration": datetime(2026, 6, 15, tzinfo=UTC),
             "migration_month": "Personalizado/2026",
         }
     )

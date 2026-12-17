@@ -691,6 +691,14 @@ poetry run pytest tests/unit -v
 
 # Integration Tests (Requires local test containers & GCP credentials)
 poetry run pytest tests/integration -v
+
+# Acceptance Architectural Guards (Fast & Offline AST boundary checks)
+poetry run pytest tests/acceptance/test_architectural_guards.py -v
+
+# Acceptance Tests (Requires ACCEPTANCE_TEMPLATE_SPREADSHEET_ID,
+# ACCEPTANCE_SHARED_DRIVE_ID, GCP credentials, and Docker when applicable;
+# always run serially without parallel workers)
+poetry run pytest -m acceptance tests/acceptance -v
 ```
 
 ---

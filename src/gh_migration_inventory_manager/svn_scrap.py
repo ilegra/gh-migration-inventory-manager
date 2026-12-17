@@ -11,7 +11,7 @@ import urllib.request
 import xml.etree.ElementTree as ET  # nosec B405
 from dataclasses import dataclass
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -34,7 +34,7 @@ from gh_migration_inventory_manager.scrap import (
 )
 
 
-class SvnLayoutType(str, Enum):
+class SvnLayoutType(StrEnum):
     """Layout type for SVN repositories."""
 
     AUTO = "auto"

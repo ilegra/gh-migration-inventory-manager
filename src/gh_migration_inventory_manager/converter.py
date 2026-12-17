@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from gh_migration_inventory_manager.inventory import (
@@ -43,7 +43,7 @@ class RepositoryConverter:
     ) -> None:
         """Update migration timestamps based on transition status."""
         if status in (MigrationStatus.ACTIVE_IN_BOTH, MigrationStatus.MIGRATED):
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if record.gh_migratation is None:
                 record.gh_migratation = now
             if (

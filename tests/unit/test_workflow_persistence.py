@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
@@ -34,7 +34,7 @@ def sample_pipeline_record() -> PipelineRecord:
         shared_components="pipeline-lib",
         execution_environment="docker, linux",
         branch="main",
-        last_build=datetime(2026, 10, 27, 10, 0, 0, tzinfo=timezone.utc),
+        last_build=datetime(2026, 10, 27, 10, 0, 0, tzinfo=UTC),
         last_status="SUCCESS",
         migration_status=MigrationStatus.ACTIVE_IN_BOTH,
         project="org",

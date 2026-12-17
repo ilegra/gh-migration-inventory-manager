@@ -7,7 +7,7 @@ import base64
 import json
 import posixpath
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any, Protocol, cast, runtime_checkable
 
 import urllib3
@@ -1128,7 +1128,7 @@ class BitbucketRepositoryScraper(RepositoryScraper):
         ts = commit.get("committerTimestamp") or commit.get("authorTimestamp")
         if isinstance(ts, int | float) and ts > 0:
             secs = ts / 1000.0 if ts > 1e11 else float(ts)
-            return datetime.fromtimestamp(secs, tz=timezone.utc)
+            return datetime.fromtimestamp(secs, tz=UTC)
         date_str = commit.get("date") or commit.get("timestamp")
         if date_str and isinstance(date_str, str):
             clean_date = date_str.strip().replace("Z", "+00:00")

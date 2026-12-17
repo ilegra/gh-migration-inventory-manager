@@ -152,8 +152,28 @@ def find_linked_open_prs(repo: str, issue_number: int) -> list[int]:
     return sorted(linked)
 
 
+def find_open_sub_issues(repo: str, issue_number: int) -> list[int]:
+    """Return sorted open sub-issue numbers for the given parent issue."""
+    raw = _run_gh(
+        [
+            "api",
+            f"/repos/{repo}/issues/{issue_number}/sub_issues",
+            "--paginate",
+        ]
+    )
+    items: list[dict[str, Any]] = json.loads(raw) if raw.strip() else []
+    sub_numbers = {
+        item["number"]
+        for item in items
+        if isinstance(item, dict)
+        and item.get("state") == "open"
+        and isinstance(item.get("number"), int)
+    }
+    return sorted(sub_numbers)
+
+
 def close_related_prs(repo: str, issue_number: int) -> list[int]:
-    """Close all open PRs linked to the given issue and return closed PR numbers."""
+    """Close all open PRs and open sub-issues linked to the given issue."""
     pr_numbers = find_linked_open_prs(repo, issue_number)
     comment = f"Closing automatically because related issue #{issue_number} was closed."
     for pr_number in pr_numbers:
@@ -166,6 +186,20 @@ def close_related_prs(repo: str, issue_number: int) -> list[int]:
                 repo,
                 "--comment",
                 comment,
+            ]
+        )
+
+    for sub_issue_number in find_open_sub_issues(repo, issue_number):
+        _run_gh(
+            [
+                "issue",
+                "close",
+                str(sub_issue_number),
+                "--repo",
+                repo,
+                "--comment",
+                f"Closing automatically because parent issue #{issue_number} "
+                "was closed.",
             ]
         )
     return pr_numbers
