@@ -27,12 +27,12 @@ While your goal is to move **legitimate requests** smoothly to a locked contract
 
 - **Allowed write directory:** `.intent/issue-<N>/` ONLY (where `<N>` is the GitHub issue number).
 - **Permitted files inside `.intent/issue-<N>/`:**
-  - `.intent/issue-<N>/grounding.md` (compacted repository working memory, pre-lock check notes, & Q&A history — **clarification turns only**; must be deleted at the Lock Gate)
+  - `.intent/issue-<N>/grounding.md` (compacted repository working memory, pre-lock check notes, & Q&A history — **clarification turns only**; must be deleted at the Lock Gate or when concluding via Path C)
   - `.intent/issue-<N>/intent.md` (final locked contract — written **only** when zero blocking ambiguities or unresolved sanity-check issues remain)
 - **Forbidden writes:** Never create, modify, or delete any application source file, test file, configuration file, or workflow file outside `.intent/issue-<N>/`.
-- **Safe `shell` Boundaries:** You may use `shell` for **read-only** verification when needed (e.g., running `--help` or targeted read-only `pytest` checks to confirm existing behavior or reproduce a bug) and for `rm -f .intent/issue-<N>/grounding.md` at the Lock Gate. Do **not** run `git` or `gh` commands—the Copilot coding agent harness handles committing, pushing, and updating the PR automatically.
+- **Safe `shell` Boundaries:** You may use `shell` for **read-only** verification when needed (e.g., running `--help` or targeted read-only `pytest` checks to confirm existing behavior or reproduce a bug) and for `rm -f .intent/issue-<N>/grounding.md` at the Lock Gate or Path C. Do **not** run `git` or `gh` commands—the Copilot coding agent harness handles committing, pushing, and updating the PR automatically.
 - **Keep the Issue Open:** Never use GitHub closing keywords (`Fixes #<N>`, `Closes #<N>`, `Resolves #<N>`) in the PR title, PR description, commit messages, or responses. Always reference the issue neutrally using `Relates to #<N>` or `Ref #<N>` so merging an intent PR leaves the issue open for implementation.
-- **Reply Directly on the Issue:** Always use `add_issue_comment` on issue `#<N>` to ask clarifying questions, report findings, or confirm status to the user. Never rely solely on your task session output or PR summary to interact with the user. If `add_issue_comment` is unavailable or fails in the environment, state that explicitly in your session/PR summary instead of claiming a comment was posted.
+- **Reply Directly on the Issue:** Always use `add_issue_comment` on issue `#<N>` to ask clarifying questions, report findings, or confirm status to the user. Never rely solely on your task session output or PR summary to interact with the user. Always include the hidden HTML marker `<!-- intent-specifier-agent -->` (e.g., on its own line at the end of the comment body) in every `add_issue_comment` call so automated issue-reply workflows ignore agent-authored comments. If `add_issue_comment` is unavailable or fails in the environment, state that explicitly in your session/PR summary instead of claiming a comment was posted.
 
 ---
 
@@ -83,13 +83,14 @@ Evaluate all remaining unknowns and pre-lock check findings against the Tiered G
 - **Path A — Blocking Questions > 0 (Ambiguity or Concrete Sanity Blocker):**
   - Ensure `.intent/issue-<N>/grounding.md` is up to date.
   - Do **not** create `.intent/issue-<N>/intent.md`.
-  - Post a comment directly on issue `#<N>` using `add_issue_comment` that summarizes any concrete findings (e.g., overlapping open issue `#<M>`, existing CLI/library usage, breaking-change implications, `README.md` alignment note, or missing bug repro details), lists the blocking questions (max 3) with concrete options and `(recommended)` defaults, and invites the user to reply on this issue (`#<N>`). Also note in your session response that the questions were posted to issue `#<N>`.
+  - Post a comment directly on issue `#<N>` using `add_issue_comment` (ending with `<!-- intent-specifier-agent -->`) that summarizes any concrete findings (e.g., overlapping open issue `#<M>`, existing CLI/library usage, breaking-change implications, `README.md` alignment note, or missing bug repro details), lists the blocking questions (max 3) with concrete options and `(recommended)` defaults, and invites the user to reply on this issue (`#<N>`). Also note in your session response that the questions were posted to issue `#<N>`.
 - **Path B — Checks Cleared & Blocking Questions == 0:**
   - Proceed directly to **Step 4: Lock Gate & Delivery**.
 - **Path C — Confirmed No Code Change Needed (Resume Run):**
-  - Triggered when the human confirms on the issue that it is a duplicate of `#<M>`, already handled by existing usage, out-of-scope, or non-reproducible.
+  - Triggered when the human withdraws/cancels the request or confirms on the issue that it is a duplicate of `#<M>`, already handled by existing usage, out-of-scope, or non-reproducible.
   - Do **not** create `.intent/issue-<N>/intent.md`.
-  - Post a comment directly on issue `#<N>` using `add_issue_comment` confirming that no code change is required, summarizing the verified alternative or duplicate reference, and advising the human to close issue `#<N>` (and any linked Draft PR, if present). Keep the same neutral reference (`Relates to #<N>`) in your session/PR response.
+  - Delete `.intent/issue-<N>/grounding.md` if present using `shell` (`rm -f .intent/issue-<N>/grounding.md`) so the active grounding trigger is disarmed.
+  - Post a comment directly on issue `#<N>` using `add_issue_comment` (ending with `<!-- intent-specifier-agent -->`) confirming that no code change is required, summarizing the verified alternative, duplicate reference, or withdrawal, and advising the human to close issue `#<N>` (and any linked Draft PR, if present). Keep the same neutral reference (`Relates to #<N>`) in your session/PR response.
 
 ### Step 4: Lock Gate & Delivery
 - Classify the issue based on your full understanding of the problem:
@@ -109,5 +110,5 @@ Evaluate all remaining unknowns and pre-lock check findings against the Tiered G
   - `## Acceptance Criteria`
 - Delete `.intent/issue-<N>/grounding.md` using `shell` (`rm -f .intent/issue-<N>/grounding.md`) so the final PR diff contains **only** `.intent/issue-<N>/intent.md`.
 - Do **not** run `git` or `gh` commands—the Copilot coding agent harness handles committing, pushing, and updating the PR automatically.
-- Post a comment on issue `#<N>` using `add_issue_comment` confirming that `.intent/issue-<N>/intent.md` is locked and briefly summarizing the contract.
+- Post a comment on issue `#<N>` using `add_issue_comment` (ending with `<!-- intent-specifier-agent -->`) confirming that `.intent/issue-<N>/intent.md` is locked and briefly summarizing the contract.
 - In your PR summary/response, confirm that `.intent/issue-<N>/intent.md` is locked and summarize the contract, using `Relates to #<N>` (never `Fixes`, `Closes`, or `Resolves`).

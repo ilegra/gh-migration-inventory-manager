@@ -15,6 +15,7 @@ jobs:
       github.event.issue.pull_request == null &&
       github.event.issue.state == 'open' &&
       github.event.comment.user.type != 'Bot' &&
+      !contains(github.event.comment.body, '<!-- intent-specifier-agent -->') &&
       contains(join(github.event.issue.assignees.*.login, ','), 'Copilot')
     runs-on: ubuntu-26.04
     steps:
