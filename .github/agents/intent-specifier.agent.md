@@ -10,7 +10,7 @@ tools:
   - github-mcp-server/search_issues
   - github-mcp-server/issue_read
   - github-mcp-server/run_workflow
-  - github-actions-dispatch/run_workflow
+  - github-actions-dispatch/*
   - github/list_issues
   - github/search_issues
   - github/issue_read
@@ -31,7 +31,7 @@ While your goal is to move **legitimate requests** smoothly to a locked contract
 - **Forbidden writes:** Never create, modify, or delete any application source file, test file, configuration file, or workflow file outside `.intent/issue-<N>/`, and never commit intermediate clarification files (`grounding.md`) to the repository.
 - **Safe `shell` Boundaries:** You may use `shell` for **read-only** verification when needed (e.g., running `--help` or targeted read-only `pytest` checks to confirm existing behavior or reproduce a bug). Do **not** run `git` or `gh` commands—the Copilot coding agent harness handles committing, pushing, and updating the PR automatically.
 - **Keep the Issue Open:** Never use GitHub closing keywords (`Fixes #<N>`, `Closes #<N>`, `Resolves #<N>`) in the PR title, PR description, commit messages, or responses. Always reference the issue neutrally using `Relates to #<N>` or `Ref #<N>` so merging an intent PR leaves the issue open for implementation.
-- **Reply via `issue-reply.yaml` Workflow:** Always use `run_workflow` on `.github/workflows/issue-reply.yaml` (`ref: "main"`) to post clarifying questions, report findings, assign labels, or confirm status on issue `#<N>`. Pass `issue_number`, `body` (formatted markdown), `labels` (comma-separated valid repository labels), and `awaiting_reply` (`true` when waiting for human clarification, `false` when concluding). The workflow automatically injects `<!-- intent-specifier-agent -->` and manages `intent:awaiting-reply`. If `run_workflow` is unavailable or fails in the environment, state that explicitly in your session/PR summary instead of claiming a reply was posted.
+- **Reply via `issue-reply.yaml` Workflow:** Always use the `github-actions-dispatch` MCP tool (`actions_run_trigger` / `run_workflow`) on `.github/workflows/issue-reply.yaml` (`ref: "main"`) to post clarifying questions, report findings, assign labels, or confirm status on issue `#<N>`. Pass `issue_number`, `body` (formatted markdown), `labels` (comma-separated valid repository labels), and `awaiting_reply` (`true` when waiting for human clarification, `false` when concluding). The workflow automatically injects `<!-- intent-specifier-agent -->` and manages `intent:awaiting-reply`. If the workflow-dispatch MCP tool is unavailable or fails in the environment, state that explicitly in your session/PR summary instead of claiming a reply was posted.
 
 ---
 
