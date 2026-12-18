@@ -174,7 +174,12 @@ def find_open_sub_issues(repo: str, issue_number: int) -> list[int]:
 
 def close_related_prs(repo: str, issue_number: int) -> list[int]:
     """Close all open PRs and open sub-issues linked to the given issue."""
-    pr_numbers = find_linked_open_prs(repo, issue_number)
+    open_sub_issues = find_open_sub_issues(repo, issue_number)
+    linked_prs = set(find_linked_open_prs(repo, issue_number))
+    for sub_issue_number in open_sub_issues:
+        linked_prs.update(find_linked_open_prs(repo, sub_issue_number))
+
+    pr_numbers = sorted(linked_prs)
     comment = f"Closing automatically because related issue #{issue_number} was closed."
     for pr_number in pr_numbers:
         _run_gh(
@@ -189,7 +194,7 @@ def close_related_prs(repo: str, issue_number: int) -> list[int]:
             ]
         )
 
-    for sub_issue_number in find_open_sub_issues(repo, issue_number):
+    for sub_issue_number in open_sub_issues:
         _run_gh(
             [
                 "issue",

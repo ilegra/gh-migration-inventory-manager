@@ -398,18 +398,25 @@ def orchestrate_acceptance_setup(
     if not gateway.branch_exists(repo, feature_branch):
         gateway.create_branch(repo, feature_branch, "main")
 
-    marker = f"<!-- acceptance-sub-issue-for: #{issue_number} -->"
+    acceptance_marker = f"<!-- acceptance-sub-issue-for: #{issue_number} -->"
+    intent_marker = f"<!-- intent-sub-issue-for: #{issue_number} -->"
     existing_subs = gateway.list_sub_issues(repo, issue_number)
     sub_issue_number: int | None = None
+    intent_sub_number: int | None = None
     for sub in existing_subs:
-        if marker in str(sub.get("body") or ""):
-            num = sub.get("number")
-            if isinstance(num, int):
-                sub_issue_number = num
-                break
+        sub_body_text = str(sub.get("body") or "")
+        num = sub.get("number")
+        if not isinstance(num, int):
+            continue
+        if acceptance_marker in sub_body_text and sub_issue_number is None:
+            sub_issue_number = num
+        if intent_marker in sub_body_text and intent_sub_number is None:
+            intent_sub_number = num
 
     if sub_issue_number is None:
-        comments = gateway.get_issue_comments(repo, issue_number)
+        comments = list(gateway.get_issue_comments(repo, issue_number))
+        if intent_sub_number is not None:
+            comments.extend(gateway.get_issue_comments(repo, intent_sub_number))
         sub_body = build_sub_issue_body(
             metadata, feature_branch, parent_issue, comments
         )
