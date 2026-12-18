@@ -17,6 +17,7 @@ _TYPE_TO_PREFIX: dict[str, str] = {
     "maintenance": "chore",
 }
 _AWAITING_REPLY_LABEL = "acceptance:awaiting-reply"
+_NOT_APPLICABLE_LABEL = "acceptance:not-applicable"
 _MAX_BODY_CHARS = 60000
 
 
@@ -43,18 +44,8 @@ class GitHubGateway(Protocol):
     def branch_exists(self, repo: str, branch: str) -> bool:
         """Return True if the remote branch exists."""
 
-    def create_bootstrap_branch(
-        self, repo: str, branch: str, base_branch: str, commit_message: str
-    ) -> None:
-        """Create a new branch with an empty bootstrap commit."""
-
-    def find_open_pr(self, repo: str, head_branch: str, base_branch: str) -> int | None:
-        """Return open PR number matching head->base, or None."""
-
-    def create_draft_pr(
-        self, repo: str, title: str, body: str, head_branch: str, base_branch: str
-    ) -> int:
-        """Create a Draft PR and return its PR number."""
+    def create_branch(self, repo: str, branch: str, base_branch: str) -> None:
+        """Create a new branch at the HEAD SHA of base_branch."""
 
     def get_issue(self, repo: str, issue_number: int) -> dict[str, Any]:
         """Return issue payload (title, body, id, number)."""
@@ -150,86 +141,16 @@ class GhCliGateway:
         )
         return result.returncode == 0
 
-    def create_bootstrap_branch(
-        self, repo: str, branch: str, base_branch: str, commit_message: str
-    ) -> None:
+    def create_branch(self, repo: str, branch: str, base_branch: str) -> None:
         base_ref = json.loads(
             self._run_gh(["api", f"/repos/{repo}/git/ref/heads/{base_branch}"])
         )
         base_sha = str(base_ref["object"]["sha"])
-        base_commit = json.loads(
-            self._run_gh(["api", f"/repos/{repo}/git/commits/{base_sha}"])
-        )
-        tree_sha = str(base_commit["tree"]["sha"])
-
-        commit_payload = json.dumps(
-            {
-                "message": commit_message,
-                "tree": tree_sha,
-                "parents": [base_sha],
-            }
-        )
-        new_commit = json.loads(
-            self._run_gh(
-                ["api", f"/repos/{repo}/git/commits", "-X", "POST", "--input", "-"],
-                input_text=commit_payload,
-            )
-        )
-        new_sha = str(new_commit["sha"])
-        ref_payload = json.dumps({"ref": f"refs/heads/{branch}", "sha": new_sha})
+        ref_payload = json.dumps({"ref": f"refs/heads/{branch}", "sha": base_sha})
         self._run_gh(
             ["api", f"/repos/{repo}/git/refs", "-X", "POST", "--input", "-"],
             input_text=ref_payload,
         )
-
-    def find_open_pr(self, repo: str, head_branch: str, base_branch: str) -> int | None:
-        raw = self._run_gh(
-            [
-                "pr",
-                "list",
-                "--repo",
-                repo,
-                "--state",
-                "open",
-                "--head",
-                head_branch,
-                "--base",
-                base_branch,
-                "--json",
-                "number",
-            ]
-        )
-        prs: list[dict[str, Any]] = json.loads(raw) if raw.strip() else []
-        if not prs:
-            return None
-        number = prs[0].get("number")
-        return int(number) if isinstance(number, int) else None
-
-    def create_draft_pr(
-        self, repo: str, title: str, body: str, head_branch: str, base_branch: str
-    ) -> int:
-        raw = self._run_gh(
-            [
-                "pr",
-                "create",
-                "--repo",
-                repo,
-                "--draft",
-                "--title",
-                title,
-                "--body-file",
-                "-",
-                "--head",
-                head_branch,
-                "--base",
-                base_branch,
-            ],
-            input_text=body,
-        )
-        match = re.search(r"/pull/(\d+)", raw)
-        if not match:
-            raise RuntimeError(f"Could not parse PR number from gh output: {raw!r}")
-        return int(match.group(1))
 
     def get_issue(self, repo: str, issue_number: int) -> dict[str, Any]:
         raw = self._run_gh(["api", f"/repos/{repo}/issues/{issue_number}"])
@@ -373,10 +294,35 @@ def _format_advisory_thread(
     return "\n\n".join(parts)
 
 
+def extract_issue_labels(issue_payload: dict[str, Any]) -> set[str]:
+    """Extract label names from a GitHub REST API issue payload."""
+    raw_labels = issue_payload.get("labels")
+    if not isinstance(raw_labels, list):
+        return set()
+    names: set[str] = set()
+    for item in raw_labels:
+        if isinstance(item, dict) and isinstance(item.get("name"), str):
+            names.add(item["name"])
+        elif isinstance(item, str):
+            names.add(item)
+    return names
+
+
+def resolve_branch_prefix(issue_labels: set[str], fallback_intent_type: str) -> str:
+    """Determine branch prefix from issue labels with intent type fallback."""
+    normalized = {lbl.strip().lower() for lbl in issue_labels if lbl.strip()}
+    if "bug" in normalized:
+        return "fix"
+    if "feature" in normalized or "enhancement" in normalized:
+        return "feat"
+    if "maintenance" in normalized or "documentation" in normalized:
+        return "chore"
+    return _TYPE_TO_PREFIX.get(fallback_intent_type, "feat")
+
+
 def build_sub_issue_body(
     metadata: IntentMetadata,
     feature_branch: str,
-    feature_pr_number: int,
     parent_issue: dict[str, Any],
     comments: list[dict[str, Any]],
 ) -> str:
@@ -385,12 +331,10 @@ def build_sub_issue_body(
     header = (
         f"<!-- acceptance-sub-issue-for: #{metadata.issue_number} -->\n"
         f"<!-- parent-issue: {metadata.issue_number} -->\n"
-        f"<!-- base-branch: {feature_branch} -->\n"
-        f"<!-- feature-pr: {feature_pr_number} -->\n\n"
+        f"<!-- base-branch: {feature_branch} -->\n\n"
         f"## Acceptance Spec Task for Issue #{metadata.issue_number}\n\n"
         f"- **Parent Issue:** #{metadata.issue_number}\n"
-        f"- **Target Feature Branch:** `{feature_branch}`\n"
-        f"- **Feature Draft PR:** #{feature_pr_number}\n"
+        f"- **Target Work Branch:** `{feature_branch}`\n"
         f"- **Authoritative Intent:** "
         f"`.intent/issue-{metadata.issue_number}/intent.md`\n\n"
         f"---\n\n"
@@ -426,7 +370,12 @@ def orchestrate_acceptance_setup(
 ) -> dict[str, Any]:
     """Execute idempotent post-intent setup and assign acceptance-tester."""
     metadata = parse_intent_file(intent_path, issue_number)
-    feature_branch = f"{metadata.branch_prefix}/issue-{issue_number}"
+    parent_issue = gateway.get_issue(repo, issue_number)
+    parent_title = str(parent_issue.get("title") or f"Issue #{issue_number}")
+    branch_prefix = resolve_branch_prefix(
+        extract_issue_labels(parent_issue), metadata.issue_type
+    )
+    feature_branch = f"{branch_prefix}/issue-{issue_number}"
 
     repo_labels = gateway.get_repo_labels(repo)
     if _AWAITING_REPLY_LABEL not in repo_labels:
@@ -437,31 +386,17 @@ def orchestrate_acceptance_setup(
             "Acceptance-tester agent is awaiting human/architect reply",
         )
         repo_labels.add(_AWAITING_REPLY_LABEL)
+    if _NOT_APPLICABLE_LABEL not in repo_labels:
+        gateway.create_label(
+            repo,
+            _NOT_APPLICABLE_LABEL,
+            "cfd3d7",
+            "Internal-only intent requiring no black-box acceptance test",
+        )
+        repo_labels.add(_NOT_APPLICABLE_LABEL)
 
     if not gateway.branch_exists(repo, feature_branch):
-        gateway.create_bootstrap_branch(
-            repo,
-            feature_branch,
-            "main",
-            f"chore(intent): initialize branch for #{issue_number} [skip ci]",
-        )
-
-    parent_issue = gateway.get_issue(repo, issue_number)
-    parent_title = str(parent_issue.get("title") or f"Issue #{issue_number}")
-
-    feature_pr_number = gateway.find_open_pr(repo, feature_branch, "main")
-    if feature_pr_number is None:
-        pr_title = f"{metadata.branch_prefix}(issue-{issue_number}): {parent_title}"
-        pr_body = (
-            f"Closes #{issue_number}\n\n"
-            f"Feature implementation PR initialized from "
-            f"`.intent/issue-{issue_number}/intent.md`.\n"
-            f"Awaiting frozen black-box acceptance specification merge into "
-            f"`{feature_branch}`."
-        )
-        feature_pr_number = gateway.create_draft_pr(
-            repo, pr_title, pr_body, feature_branch, "main"
-        )
+        gateway.create_branch(repo, feature_branch, "main")
 
     marker = f"<!-- acceptance-sub-issue-for: #{issue_number} -->"
     existing_subs = gateway.list_sub_issues(repo, issue_number)
@@ -476,7 +411,7 @@ def orchestrate_acceptance_setup(
     if sub_issue_number is None:
         comments = gateway.get_issue_comments(repo, issue_number)
         sub_body = build_sub_issue_body(
-            metadata, feature_branch, feature_pr_number, parent_issue, comments
+            metadata, feature_branch, parent_issue, comments
         )
         valid_labels = [lbl for lbl in metadata.labels if lbl in repo_labels]
         created = gateway.create_issue(
@@ -490,9 +425,10 @@ def orchestrate_acceptance_setup(
         gateway.attach_sub_issue(repo, issue_number, sub_issue_db_id)
 
     custom_instructions = (
-        f"Author the frozen black-box acceptance test suite for Parent Issue "
-        f"#{issue_number} from `.intent/issue-{issue_number}/intent.md` on base branch "
-        f"`{feature_branch}` (stacked PR targeting `{feature_branch}`)."
+        f"Evaluate `.intent/issue-{issue_number}/intent.md` for Parent Issue "
+        f"#{issue_number} on base branch `{feature_branch}` and either author the "
+        f"frozen black-box acceptance test suite (stacked PR targeting "
+        f"`{feature_branch}`) or resolve as internal-only via `issue-reply.yaml`."
     )
     gateway.assign_copilot_agent(
         repo,
@@ -505,7 +441,6 @@ def orchestrate_acceptance_setup(
     return {
         "issue_number": issue_number,
         "feature_branch": feature_branch,
-        "feature_pr_number": feature_pr_number,
         "sub_issue_number": sub_issue_number,
     }
 
