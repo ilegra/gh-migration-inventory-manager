@@ -160,6 +160,9 @@ def test_given_valid_intent_and_bug_label_when_orchestrating_setup_then_creates_
     sub_body = gateway.created_issues[0]["body"]
     assert "<!-- acceptance-sub-issue-for: #42 -->" in sub_body
     assert "<!-- base-branch: fix/issue-42 -->" in sub_body
+    assert "`.intent/issue-42/intent.md`" in sub_body
+    assert "## Locked Intent" not in sub_body
+    assert "## Classification" not in sub_body
     assert "<!-- feature-pr:" not in sub_body
     assert gateway.attached_sub_issues == [(42, 99401)]
     assert gateway.assignments[0]["custom_agent"] == "acceptance-tester"
