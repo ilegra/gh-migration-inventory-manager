@@ -61,7 +61,7 @@ jobs:
           echo "issue_number=${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
           echo "intent_path=${INTENT_PATH}" >> "$GITHUB_OUTPUT"
 
-      - name: Setup Feature Branch, Draft PR, Sub-Issue & Assign Agent
+      - name: Setup Work Branch, Sub-Issue & Assign Agent
         if: steps.resolve.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
