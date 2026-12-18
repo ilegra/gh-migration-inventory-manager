@@ -48,7 +48,7 @@ jobs:
             ISSUE_NUMBER="${INPUT_ISSUE}"
             INTENT_PATH=".intent/issue-${ISSUE_NUMBER}/intent.md"
           else
-            INTENT_PATH=$(git diff-tree --no-commit-id --name-only -r HEAD | grep -E '^\.intent/issue-[0-9]+/intent\.md$' | head -n 1 || true)
+            INTENT_PATH=$(git diff-tree -m --first-parent --no-commit-id --name-only -r HEAD | grep -E '^\.intent/issue-[0-9]+/intent\.md$' | head -n 1 || true)
             if [[ -z "${INTENT_PATH}" ]]; then
               echo "No .intent/issue-<N>/intent.md file found in push commit; skipping."
               echo "skip=true" >> "$GITHUB_OUTPUT"
