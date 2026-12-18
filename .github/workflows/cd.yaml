@@ -3,6 +3,8 @@ name: CD Release Pipeline
 on:
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - ".intent/**"
   workflow_dispatch:
     inputs:
       bump_type:

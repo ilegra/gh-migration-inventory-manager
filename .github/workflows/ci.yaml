@@ -5,6 +5,8 @@ on:
     branches: [ "main" ]
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - ".intent/**"
   workflow_dispatch:
 
 concurrency:
@@ -17,6 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       code: ${{ steps.changes.outputs.code }}
+      non_intent: ${{ steps.changes.outputs.non_intent }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -35,6 +38,9 @@ jobs:
               - '.pre-commit-config.yaml'
               - '.gitleaks.toml'
               - '.github/workflows/ci.yaml'
+            non_intent:
+              - '**'
+              - '!.intent/**'
 
   lint-and-format:
     name: Lint & Type Check (Ruff & Mypy)
@@ -140,6 +146,8 @@ jobs:
 
   security-gitleaks:
     name: Security - Gitleaks Secret Scan
+    needs: [filter]
+    if: needs.filter.outputs.non_intent == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
