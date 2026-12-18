@@ -152,6 +152,7 @@ def test_given_valid_intent_and_bug_label_when_orchestrating_setup_then_creates_
     }
     assert gateway.created_branches == [("fix/issue-42", "main")]
     assert "acceptance:awaiting-reply" in gateway.created_labels
+    assert "acceptance:not-applicable" in gateway.created_labels
     assert len(gateway.created_issues) == 1
     sub_body = gateway.created_issues[0]["body"]
     assert "<!-- acceptance-sub-issue-for: #42 -->" in sub_body
@@ -167,7 +168,7 @@ def test_given_existing_branch_and_sub_issue_when_orchestrating_setup_then_is_id
 ) -> None:
     intent_path = _write_intent(tmp_path, issue_type="maintenance")
     gateway = FakeGitHubGateway(
-        repo_labels={"acceptance:awaiting-reply"},
+        repo_labels={"acceptance:awaiting-reply", "acceptance:not-applicable"},
         branches={"main", "chore/issue-42"},
         parent_issue={
             "number": 42,

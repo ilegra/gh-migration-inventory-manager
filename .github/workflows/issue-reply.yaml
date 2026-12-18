@@ -26,11 +26,6 @@ on:
         required: false
         default: "intent-specifier"
         type: string
-      no_acceptance_test:
-        description: "Close acceptance sub-issue when no black-box acceptance test is applicable (acceptance-tester only)"
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -49,8 +44,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Generate App Token for Sub-Issue Closure
-        if: inputs.no_acceptance_test == true && inputs.agent == 'acceptance-tester'
+      - name: Generate App Token
         id: generate-token
         uses: actions/create-github-app-token@v3
         with:
@@ -59,12 +53,11 @@ jobs:
 
       - name: Post issue reply and assign labels
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REPLY_BODY: ${{ inputs.body }}
           REPLY_LABELS: ${{ inputs.labels }}
           AWAITING_REPLY: ${{ inputs.awaiting_reply }}
           AGENT_NAME: ${{ inputs.agent }}
-          NO_ACCEPTANCE_TEST: ${{ inputs.no_acceptance_test }}
         run: python3 -m scripts.issue_reply

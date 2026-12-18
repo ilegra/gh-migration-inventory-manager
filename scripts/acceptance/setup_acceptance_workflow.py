@@ -17,6 +17,7 @@ _TYPE_TO_PREFIX: dict[str, str] = {
     "maintenance": "chore",
 }
 _AWAITING_REPLY_LABEL = "acceptance:awaiting-reply"
+_NOT_APPLICABLE_LABEL = "acceptance:not-applicable"
 _MAX_BODY_CHARS = 60000
 
 
@@ -385,6 +386,14 @@ def orchestrate_acceptance_setup(
             "Acceptance-tester agent is awaiting human/architect reply",
         )
         repo_labels.add(_AWAITING_REPLY_LABEL)
+    if _NOT_APPLICABLE_LABEL not in repo_labels:
+        gateway.create_label(
+            repo,
+            _NOT_APPLICABLE_LABEL,
+            "cfd3d7",
+            "Internal-only intent requiring no black-box acceptance test",
+        )
+        repo_labels.add(_NOT_APPLICABLE_LABEL)
 
     if not gateway.branch_exists(repo, feature_branch):
         gateway.create_branch(repo, feature_branch, "main")
