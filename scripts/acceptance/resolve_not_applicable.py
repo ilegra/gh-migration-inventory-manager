@@ -162,7 +162,7 @@ def main() -> int:
     issue_number = os.environ.get("ISSUE_NUMBER", "").strip()
 
     try:
-        resolve_not_applicable_sub_issue(
+        resolved = resolve_not_applicable_sub_issue(
             GhCliNotApplicableGateway(),
             repo=repo,
             sub_issue_number=issue_number,
@@ -170,6 +170,11 @@ def main() -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+
+    github_output = os.environ.get("GITHUB_OUTPUT", "").strip()
+    if github_output:
+        with open(github_output, "a", encoding="utf-8") as handle:
+            handle.write(f"resolved={'true' if resolved else 'false'}\n")
 
     return 0
 

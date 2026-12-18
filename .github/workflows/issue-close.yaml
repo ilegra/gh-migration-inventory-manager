@@ -2,11 +2,11 @@ name: Issue Close Cleanup
 
 on:
   issues:
-    types: [closed]
+    types: [closed, labeled]
 
 permissions:
   contents: read
-  issues: read
+  issues: write
   pull-requests: write
 
 concurrency:
@@ -15,7 +15,16 @@ concurrency:
 
 jobs:
   close-related-prs:
-    if: github.event.issue.pull_request == null
+    if: >-
+      github.event.issue.pull_request == null &&
+      (
+        github.event.action == 'closed' ||
+        (
+          github.event.action == 'labeled' &&
+          github.event.label.name == 'acceptance:not-applicable' &&
+          contains(github.event.issue.body, '<!-- acceptance-sub-issue-for: #')
+        )
+      )
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -23,7 +32,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Resolve not-applicable acceptance sub-issue
+        if: github.event.action == 'labeled'
+        id: resolve-not-applicable
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: python3 -m scripts.acceptance.resolve_not_applicable
+
       - name: Generate App Token
+        if: github.event.action == 'closed' || steps.resolve-not-applicable.outputs.resolved == 'true'
         id: generate-token
         uses: actions/create-github-app-token@v3
         with:
@@ -31,6 +50,7 @@ jobs:
           private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
 
       - name: Close open pull requests linked to closed issue
+        if: github.event.action == 'closed' || steps.resolve-not-applicable.outputs.resolved == 'true'
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           REPO: ${{ github.repository }}
