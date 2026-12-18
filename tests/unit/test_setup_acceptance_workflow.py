@@ -35,6 +35,7 @@ class FakeGitHubGateway:
             "labels": [],
         }
         self.comments = list(comments or [])
+        self.comments_by_issue: dict[int, list[dict[str, Any]]] = {}
         self.sub_issues = list(sub_issues or [])
         self.created_labels: list[str] = []
         self.created_branches: list[tuple[str, str]] = []
@@ -60,6 +61,8 @@ class FakeGitHubGateway:
         return dict(self.parent_issue)
 
     def get_issue_comments(self, repo: str, issue_number: int) -> list[dict[str, Any]]:
+        if issue_number in self.comments_by_issue:
+            return list(self.comments_by_issue[issue_number])
         return list(self.comments)
 
     def list_sub_issues(
@@ -187,6 +190,45 @@ def test_given_existing_branch_and_sub_issue_when_orchestrating_setup_then_is_id
     assert gateway.created_branches == []
     assert gateway.created_issues == []
     assert gateway.attached_sub_issues == []
+
+
+def test_given_existing_intent_sub_issue_comments_when_orchestrating_setup_then_embeds_intent_discussion_in_advisory_thread(
+    tmp_path: Path,
+) -> None:
+    intent_path = _write_intent(tmp_path, issue_type="feature")
+    gateway = FakeGitHubGateway(
+        repo_labels={"acceptance:awaiting-reply", "acceptance:not-applicable"},
+        parent_issue={
+            "number": 42,
+            "title": "Support Github origin",
+            "body": "Parent description",
+            "labels": [{"name": "enhancement"}],
+        },
+        sub_issues=[
+            {
+                "number": 193,
+                "body": "<!-- intent-sub-issue-for: #42 -->\nIntent task",
+            }
+        ],
+    )
+    gateway.comments_by_issue = {
+        42: [{"user": {"login": "cyberjso"}, "body": "Parent note"}],
+        193: [
+            {
+                "user": {"login": "cyberjso"},
+                "body": "Include repositories, teams, and branch policies.",
+            }
+        ],
+    }
+
+    orchestrate_acceptance_setup(
+        gateway, repo="org/repo", issue_number=42, intent_path=intent_path
+    )
+
+    assert len(gateway.created_issues) == 1
+    sub_body = gateway.created_issues[0]["body"]
+    assert "Parent note" in sub_body
+    assert "Include repositories, teams, and branch policies." in sub_body
 
 
 def test_given_invalid_env_when_running_setup_main_then_returns_non_zero(

@@ -14,7 +14,7 @@ permissions:
 jobs:
   mark-ready:
     if: github.event.pull_request.draft == true && github.event.pull_request.head.repo.fork == false && startsWith(github.head_ref, 'copilot/')
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Generate App Token
         id: generate-token
@@ -65,16 +65,18 @@ jobs:
             gh pr edit "${PR_NUMBER}" --repo "${REPO}" --add-label "${VALID_LABELS}"
           fi
 
-          # Replace GitHub closing keywords with neutral references so the issue stays open
+          # Neutralize closing keywords only if they target the Parent Issue, preserving Sub-Issue auto-close on merge
           gh pr view "${PR_NUMBER}" --repo "${REPO}" --json body -q .body > /tmp/pr_body.txt
-          python3 - <<'PY'
+          ISSUE_NUMBER="${ISSUE_NUMBER}" python3 - <<'PY'
+          import os
           import re
           from pathlib import Path
 
+          issue_num = os.environ["ISSUE_NUMBER"]
           body_path = Path("/tmp/pr_body.txt")
           original = body_path.read_text(encoding="utf-8")
           updated = re.sub(
-              r"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s*(#[0-9]+)\b",
+              rf"\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s*(#{re.escape(issue_num)})\b",
               r"Relates to \1",
               original,
               flags=re.IGNORECASE,
