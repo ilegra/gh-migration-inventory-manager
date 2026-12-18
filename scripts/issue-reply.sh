@@ -49,18 +49,19 @@ gh api \
 }
 EOF
 
-PAYLOAD=$(python3 -c '
+PAYLOAD=$(BASE_BRANCH="${BASE_BRANCH}" TARGET_AGENT="${TARGET_AGENT}" python3 -c '
 import json, os
+issue_number = os.environ["ISSUE_NUMBER"]
 print(json.dumps({
     "assignees": ["copilot-swe-agent[bot]"],
     "agent_assignment": {
         "target_repo": os.environ["REPO"],
         "base_branch": os.environ["BASE_BRANCH"],
         "custom_agent": os.environ["TARGET_AGENT"],
-        "custom_instructions": f"Resume from the latest human reply on issue #{os.environ[\"ISSUE_NUMBER\"]}.",
+        "custom_instructions": f"Resume from the latest human reply on issue #{issue_number}.",
     },
 }))
-' BASE_BRANCH="${BASE_BRANCH}" TARGET_AGENT="${TARGET_AGENT}")
+')
 
 gh api \
   --method POST \
