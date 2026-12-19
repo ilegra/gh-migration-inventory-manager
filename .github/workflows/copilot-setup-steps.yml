@@ -1,0 +1,42 @@
+name: Copilot Setup Steps
+
+on:
+  workflow_dispatch:
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Poetry
+        run: curl -sSL https://install.python-poetry.org | python3 -
+
+      - name: Install RTK
+        run: curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
+
+      - name: Configure Local Bin Path
+        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install project and dev dependencies
+        run: poetry install --with dev
+
+      - name: Initialize RTK for Copilot
+        run: rtk init --global --copilot
+
+      - name: Verify sandbox tools
+        run: |
+          rtk --version
+          poetry --version
+          poetry run ruff --version
+          poetry run mypy --version
+          poetry run pytest --version
