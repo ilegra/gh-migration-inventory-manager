@@ -29,7 +29,6 @@ class IntentMetadata:
     issue_type: str
     branch_prefix: str
     labels: list[str]
-    raw_content: str
 
 
 class GitHubGateway(Protocol):
@@ -267,7 +266,6 @@ def parse_intent_file(intent_path: Path, issue_number: int) -> IntentMetadata:
         issue_type=issue_type,
         branch_prefix=branch_prefix,
         labels=labels,
-        raw_content=content,
     )
 
 
@@ -326,8 +324,9 @@ def build_sub_issue_body(
     parent_issue: dict[str, Any],
     comments: list[dict[str, Any]],
 ) -> str:
-    """Build the Sub-Issue markdown body embedding intent.md and advisory thread."""
+    """Build the Sub-Issue markdown body referencing intent.md and advisory thread."""
     advisory_thread = _format_advisory_thread(parent_issue, comments)
+    intent_path = f".intent/issue-{metadata.issue_number}/intent.md"
     header = (
         f"<!-- acceptance-sub-issue-for: #{metadata.issue_number} -->\n"
         f"<!-- parent-issue: {metadata.issue_number} -->\n"
@@ -335,11 +334,7 @@ def build_sub_issue_body(
         f"## Acceptance Spec Task for Issue #{metadata.issue_number}\n\n"
         f"- **Parent Issue:** #{metadata.issue_number}\n"
         f"- **Target Work Branch:** `{feature_branch}`\n"
-        f"- **Authoritative Intent:** "
-        f"`.intent/issue-{metadata.issue_number}/intent.md`\n\n"
-        f"---\n\n"
-        f"## Locked Intent (Authoritative Specification)\n\n"
-        f"{metadata.raw_content.strip()}\n"
+        f"- **Authoritative Intent:** `{intent_path}`\n"
     )
 
     if not advisory_thread:
@@ -350,7 +345,7 @@ def build_sub_issue_body(
         "## Parent Issue Thread (Advisory Context Only)\n\n"
         "> Use this discussion only to understand rationale and surface in-scope "
         "edge cases. "
-        "`intent.md` above remains the single authoritative specification.\n\n"
+        f"`{intent_path}` remains the single authoritative specification.\n\n"
         f"{advisory_thread}\n"
     )
     combined = header + advisory_section
