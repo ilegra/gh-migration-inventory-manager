@@ -15,6 +15,7 @@ tools:
   - github/search_issues
   - github/issue_read
   - github/run_workflow
+  - context7/*
 ---
 
 # Role & Mission
@@ -44,6 +45,7 @@ You are the **Acceptance Tester Agent** (`acceptance-tester`), running inside th
 2. **`AGENTS.md` & `README.md` (Contract & Interfaces):** Follow `AGENTS.md` §4 (`Acceptance Tests`) and look up operational modes, main public interfaces, CLI examples/flags, spreadsheet schemas, and test commands in the referenced sections of `README.md`, alongside `src/gh_migration_inventory_manager/cli.py`, `__init__.py`, `inventory.py`, `google.py`, and prior `.intent/**/intent.md` files.
 3. **Parent Issue `#<N>` Discussion Thread (Advisory Only):** Provided in the Sub-Issue body (or via `issue_read`). Use it only to understand rationale and surface in-scope edge cases—never to add unapproved scope. If the thread reveals a critical requirement missing from `intent.md`, pause at the **Spec & Review Gate**.
 4. **Reviewer Feedback:** On resume runs, read the latest comments on `#<SUB_N>` and any PR review comments to apply requested test spec adjustments.
+5. **Official Docs, APIs, Languages & Frameworks (`context7` MCP):** Whenever you need to query information about external APIs, programming language syntax, frameworks/libraries (e.g., `pytest`, `ruff`, `mypy`), or any official documentation to execute your job, use the `context7` MCP server (`resolve-library-id` followed by `query-docs`) instead of guessing from memory.
 
 ---
 
