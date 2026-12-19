@@ -124,4 +124,9 @@ tests/
 - **`python-testing-patterns` (`.agents/skills/python-testing-patterns/SKILL.md`)**: Use for test structure, fixtures, mocking, and `pytest` conventions in `tests/`.
 - **Combined Usage**: When implementing a feature alongside its tests, follow both skills under `AGENTS.md`.
 
+### 7. Sandbox & Token-Optimized CLI (RTK)
+
+- **Use `rtk` when available:** In environments where `rtk` is installed on `PATH` (including the Copilot coding agent sandbox), prefix repetitive shell commands with `rtk` (e.g., `rtk poetry run pytest ...`, `rtk poetry run ruff check ...`, `rtk git status`) to compress output and preserve context window.
+- **Fallback:** If `rtk` is not installed in a local environment, run the underlying `poetry run ...` commands directly.
+
 ---

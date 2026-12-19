@@ -23,7 +23,7 @@ jobs:
   verify-red-state:
     name: Verify Red-State Baseline & Architectural Guards
     if: github.event.action != 'closed' && github.event.pull_request.head.repo.fork == false
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -81,14 +81,24 @@ jobs:
         run: echo "$HOME/.local/bin" >> $GITHUB_PATH
 
       - name: Install dependencies
+        id: install-deps
         run: poetry install --with dev
 
-      - name: Run Ruff, Mypy & Architectural Guards
-        run: |
-          poetry run ruff check src tests
-          poetry run ruff format --check src tests
-          poetry run mypy src tests
-          poetry run pytest tests/acceptance/test_architectural_guards.py -v
+      - name: Run Ruff (Lint)
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run ruff check src tests
+
+      - name: Run Ruff (Format Check)
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run ruff format --check src tests
+
+      - name: Run Mypy (Type Check)
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run mypy src tests
+
+      - name: Run Acceptance Architectural Guards
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run pytest tests/acceptance/test_architectural_guards.py -v
 
       - name: Set up GCP Credentials from Secret
         env:
@@ -147,7 +157,7 @@ jobs:
   finalize-merged-spec:
     name: Close Sub-Issue & Notify Parent Issue on Spec Merge
     if: github.event.action == 'closed' && github.event.pull_request.merged == true
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Generate App Token
         id: generate-token

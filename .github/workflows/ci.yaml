@@ -16,7 +16,7 @@ concurrency:
 jobs:
   filter:
     name: Check Code Changes
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       code: ${{ steps.changes.outputs.code }}
       non_intent: ${{ steps.changes.outputs.non_intent }}
@@ -46,7 +46,7 @@ jobs:
     name: Lint & Type Check (Ruff & Mypy)
     needs: [filter]
     if: needs.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -79,7 +79,7 @@ jobs:
     name: Unit Tests
     needs: [filter]
     if: needs.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -109,7 +109,7 @@ jobs:
     name: Integration Tests
     needs: [filter]
     if: needs.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -148,7 +148,7 @@ jobs:
     name: Security - Gitleaks Secret Scan
     needs: [filter]
     if: needs.filter.outputs.non_intent == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -187,7 +187,7 @@ jobs:
     name: Security - Bandit SAST
     needs: [filter]
     if: needs.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -214,7 +214,7 @@ jobs:
     name: Security - CodeQL SAST Analysis
     needs: [filter]
     if: needs.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       actions: read
       contents: read
@@ -238,7 +238,7 @@ jobs:
     name: CI Quality & Security Gate Summary
     needs: [filter, lint-and-format, unit-tests, integration-tests, security-gitleaks, security-sast, security-codeql]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Evaluate Gates
         run: |
