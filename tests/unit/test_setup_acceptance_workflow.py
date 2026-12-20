@@ -154,7 +154,6 @@ def test_given_valid_intent_and_bug_label_when_orchestrating_setup_then_creates_
         "sub_issue_number": 401,
     }
     assert gateway.created_branches == [("fix/issue-42", "main")]
-    assert "acceptance:awaiting-reply" in gateway.created_labels
     assert "acceptance:not-applicable" in gateway.created_labels
     assert len(gateway.created_issues) == 1
     sub_body = gateway.created_issues[0]["body"]
@@ -174,7 +173,7 @@ def test_given_existing_branch_and_sub_issue_when_orchestrating_setup_then_is_id
 ) -> None:
     intent_path = _write_intent(tmp_path, issue_type="maintenance")
     gateway = FakeGitHubGateway(
-        repo_labels={"acceptance:awaiting-reply", "acceptance:not-applicable"},
+        repo_labels={"acceptance:not-applicable"},
         branches={"main", "chore/issue-42"},
         parent_issue={
             "number": 42,
@@ -195,28 +194,21 @@ def test_given_existing_branch_and_sub_issue_when_orchestrating_setup_then_is_id
     assert gateway.attached_sub_issues == []
 
 
-def test_given_existing_intent_sub_issue_comments_when_orchestrating_setup_then_embeds_intent_discussion_in_advisory_thread(
+def test_given_parent_issue_summary_comments_when_orchestrating_setup_then_embeds_comments_in_advisory_thread(
     tmp_path: Path,
 ) -> None:
     intent_path = _write_intent(tmp_path, issue_type="feature")
     gateway = FakeGitHubGateway(
-        repo_labels={"acceptance:awaiting-reply", "acceptance:not-applicable"},
+        repo_labels={"acceptance:not-applicable"},
         parent_issue={
             "number": 42,
             "title": "Support Github origin",
             "body": "Parent description",
             "labels": [{"name": "enhancement"}],
         },
-        sub_issues=[
-            {
-                "number": 193,
-                "body": "<!-- intent-sub-issue-for: #42 -->\nIntent task",
-            }
-        ],
     )
     gateway.comments_by_issue = {
-        42: [{"user": {"login": "cyberjso"}, "body": "Parent note"}],
-        193: [
+        42: [
             {
                 "user": {"login": "cyberjso"},
                 "body": "Include repositories, teams, and branch policies.",
@@ -230,7 +222,7 @@ def test_given_existing_intent_sub_issue_comments_when_orchestrating_setup_then_
 
     assert len(gateway.created_issues) == 1
     sub_body = gateway.created_issues[0]["body"]
-    assert "Parent note" in sub_body
+    assert "Parent description" in sub_body
     assert "Include repositories, teams, and branch policies." in sub_body
 
 

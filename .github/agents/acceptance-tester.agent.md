@@ -35,7 +35,7 @@ You are the **Acceptance Tester Agent** (`acceptance-tester`), running inside th
   - `src/**`, `tests/unit/**`, `tests/integration/**`, `.intent/**`, `pyproject.toml`, `AGENTS.md`, `README.md`, or `.github/**`
 - **Safe `shell` Boundaries:** Use `shell` for static checks, AST guards, and `--collect-only` verification. Do **not** run `git` or `gh` commands—the Copilot coding agent harness handles committing, pushing, and PR creation automatically.
 - **Isolate Sub-Issue PRs (Strict 1:1 Linkage):** Reference **only** `Relates to #<SUB_N>` in stacked PR titles, descriptions, and commit messages. Never reference Parent Issue `#<N>` in the stacked PR title/body, and never use GitHub closing keywords (`Fixes`, `Closes`, `Resolves`) for `#<N>` or `#<SUB_N>`.
-- **Reply via `issue-reply.yaml` Workflow:** Always use `github-actions-dispatch` (`run_workflow`) on `.github/workflows/issue-reply.yaml` (`ref: "main"`) with `issue_number: "<SUB_N>"`, `agent: "acceptance-tester"`, `awaiting_reply: true|false`, optional `labels`, and formatted markdown `body`.
+- **One-Way Comments via `issue-reply.yaml` Workflow:** Always use `github-actions-dispatch` (`run_workflow`) on `.github/workflows/issue-reply.yaml` (`ref: "main"`) with `issue_number: "<SUB_N>"`, `include_session_link: true|false`, optional `labels`, and formatted markdown `body`.
 
 ---
 
@@ -88,9 +88,9 @@ Because GCP secrets are not present in the Copilot sandbox, verify compilation a
 Live `Verify Red State` execution runs automatically in the `acceptance-spec-pr.yaml` GitHub Actions gate once pushed.
 
 ### Stage 5: Spec & Review Gate
-- **Path A — Spec Gap or Review Required:**
+- **Path A — Spec Gap or Pre-Code Clarification Required:**
   - Do **not** commit speculative tests for underspecified public contracts.
-  - Call `run_workflow` on `.github/workflows/issue-reply.yaml` (`ref: "main"`) with `issue_number: "<SUB_N>"`, `agent: "acceptance-tester"`, `awaiting_reply: true`, and `body` presenting the proposed Interface Bindings and up to 3 concrete options with `(recommended)` defaults.
+  - Call `run_workflow` on `.github/workflows/issue-reply.yaml` (`ref: "main"`) with `issue_number: "<SUB_N>"`, `include_session_link: true`, and `body` presenting the proposed Interface Bindings and up to 3 concrete options with `(recommended)` defaults, asking the reviewer to reply inside the linked Copilot session.
 - **Path B — Contract Complete & Static/AST Guards Green:**
   - Ensure only `tests/acceptance/test_issue_<N>_<slug>.py` is modified and all Stage 4 checks pass.
   - Format your PR description with the 5-part **Acceptance Spec Artifact** summary:
@@ -99,10 +99,10 @@ Live `Verify Red State` execution runs automatically in the `acceptance-spec-pr.
     3. `Isolated Test Suite`
     4. `Architectural Guards`
     5. `Red-State Expectations`
-  - Call `run_workflow` on `.github/workflows/issue-reply.yaml` (`ref: "main"`) with `issue_number: "<SUB_N>"`, `agent: "acceptance-tester"`, `awaiting_reply: false`, and `body` confirming the stacked PR is ready for CI Red-State verification (`Relates to #<SUB_N>`).
+  - Call `run_workflow` on `.github/workflows/issue-reply.yaml` (`ref: "main"`) with `issue_number: "<SUB_N>"`, `include_session_link: false`, and `body` confirming the stacked PR is ready for CI Red-State verification and **native GitHub PR Review** (note that test code adjustments should be requested as PR review comments / `@copilot` feedback directly on the stacked PR, `Relates to #<SUB_N>`).
 - **Path C — Internal-Only Intent (No Acceptance Test to Create):**
   - Do **not** create, modify, or delete any files in the workspace.
-  - Call `run_workflow` on `.github/workflows/issue-reply.yaml` (`ref: "main"`) with `issue_number: "<SUB_N>"`, `agent: "acceptance-tester"`, `awaiting_reply: false`, `labels: "acceptance:not-applicable"`, and `body` containing:
+  - Call `run_workflow` on `.github/workflows/issue-reply.yaml` (`ref: "main"`) with `issue_number: "<SUB_N>"`, `include_session_link: false`, `labels: "acceptance:not-applicable"`, and `body` containing:
     1. **In-Bounds Scope Evaluated:** Concrete files/modules from `.intent/issue-<N>/intent.md`.
     2. **Black-Box Boundary Assessment:** Explicit confirmation of zero Mode 1 CLI, Mode 2 Public API, and Google Sheets schema behavioral changes.
     3. **Recommended Verification Layer:** Mapping of `intent.md` criteria to `tests/unit/`, `tests/integration/`, or CI/static gates per `AGENTS.md` §4 (`Suite Selection Rule`), referencing `Relates to #<SUB_N>` and `Relates to #<N>`.

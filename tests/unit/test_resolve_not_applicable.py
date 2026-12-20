@@ -48,7 +48,7 @@ class FakeNotApplicableGateway:
         self.closed_issues.append(issue_number)
 
 
-def test_given_labeled_acceptance_sub_issue_when_resolving_then_removes_awaiting_closes_sub_issue_and_notifies_parent() -> (
+def test_given_labeled_acceptance_sub_issue_when_resolving_then_closes_sub_issue_and_notifies_parent() -> (
     None
 ):
     gateway = FakeNotApplicableGateway(
@@ -61,7 +61,6 @@ def test_given_labeled_acceptance_sub_issue_when_resolving_then_removes_awaiting
                 ),
                 "labels": [
                     {"name": "acceptance:not-applicable"},
-                    {"name": "acceptance:awaiting-reply"},
                 ],
             }
         }
@@ -72,7 +71,7 @@ def test_given_labeled_acceptance_sub_issue_when_resolving_then_removes_awaiting
     )
 
     assert resolved is True
-    assert gateway.removed_labels == [("201", "acceptance:awaiting-reply")]
+    assert gateway.removed_labels == []
     assert gateway.closed_issues == ["201"]
     assert len(gateway.posted_comments) == 1
     assert gateway.posted_comments[0][0] == "100"

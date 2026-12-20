@@ -1,39 +1,29 @@
-"""Post a formatted reply and assign validated labels on a GitHub issue."""
+"""Post a one-way comment (with optional session link) and labels on an issue."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess  # nosec B404
 import sys
 from typing import Any, Protocol
 
-AGENT_CONFIGS: dict[str, tuple[str, str]] = {
-    "intent-specifier": ("<!-- intent-specifier-agent -->", "intent:awaiting-reply"),
-    "acceptance-tester": (
-        "<!-- acceptance-tester-agent -->",
-        "acceptance:awaiting-reply",
-    ),
-}
-
 
 class IssueReplyGateway(Protocol):
-    """Protocol abstracting GitHub CLI operations for issue reply orchestration."""
+    """Protocol abstracting GitHub CLI operations for one-way issue comments."""
 
     def get_repo_labels(self, repo: str) -> set[str]:
         """Return existing label names in the repository."""
 
-    def get_issue_labels(self, repo: str, issue_number: str) -> set[str]:
-        """Return label names currently applied to the issue."""
+    def list_open_prs(self, repo: str) -> list[dict[str, Any]]:
+        """Return open PRs with number, url, headRefName, title, body, and files."""
 
     def post_issue_comment(self, repo: str, issue_number: str, body: str) -> None:
         """Post a comment on an issue."""
 
     def add_issue_labels(self, repo: str, issue_number: str, labels: list[str]) -> None:
         """Add labels to an issue."""
-
-    def remove_issue_label(self, repo: str, issue_number: str, label: str) -> None:
-        """Remove a label from an issue."""
 
 
 class GhCliIssueReplyGateway:
@@ -58,16 +48,23 @@ class GhCliIssueReplyGateway:
         data: list[dict[str, str]] = json.loads(raw) if raw.strip() else []
         return {item["name"] for item in data if "name" in item}
 
-    def get_issue_labels(self, repo: str, issue_number: str) -> set[str]:
+    def list_open_prs(self, repo: str) -> list[dict[str, Any]]:
         raw = self._run_gh(
-            ["issue", "view", issue_number, "--repo", repo, "--json", "labels"]
+            [
+                "pr",
+                "list",
+                "--repo",
+                repo,
+                "--state",
+                "open",
+                "--limit",
+                "100",
+                "--json",
+                "number,url,headRefName,title,body,files",
+            ]
         )
-        data: dict[str, list[dict[str, Any]]] = json.loads(raw)
-        return {
-            item["name"]
-            for item in data.get("labels", [])
-            if isinstance(item.get("name"), str)
-        }
+        result: list[dict[str, Any]] = json.loads(raw) if raw.strip() else []
+        return result
 
     def post_issue_comment(self, repo: str, issue_number: str, body: str) -> None:
         self._run_gh(
@@ -88,18 +85,51 @@ class GhCliIssueReplyGateway:
             ]
         )
 
-    def remove_issue_label(self, repo: str, issue_number: str, label: str) -> None:
-        self._run_gh(
-            [
-                "issue",
-                "edit",
-                issue_number,
-                "--repo",
-                repo,
-                "--remove-label",
-                label,
-            ]
+
+def _find_linked_copilot_pr(
+    open_prs: list[dict[str, Any]], issue_number: str
+) -> tuple[int | None, str]:
+    """Find the open copilot/* PR linked to the issue, returning (number, url)."""
+    ref_re = re.compile(rf"(?<!\w)#{re.escape(issue_number)}(?!\d)")
+    intent_prefix = f".intent/issue-{issue_number}/"
+    for pr in open_prs:
+        if not str(pr.get("headRefName") or "").startswith("copilot/"):
+            continue
+        text = f"{pr.get('title') or ''}\n{pr.get('body') or ''}"
+        files = [
+            str(f.get("path", ""))
+            for f in (pr.get("files") or [])
+            if isinstance(f, dict)
+        ]
+        if ref_re.search(text) or any(p.startswith(intent_prefix) for p in files):
+            num = pr.get("number")
+            url = str(pr.get("url") or "")
+            if url:
+                return (num if isinstance(num, int) else None, url)
+    return (None, "")
+
+
+def _format_session_footer(repo: str, pr_number: int | None, target_url: str) -> str:
+    """Render the footer directing the user to reply inside the Copilot session."""
+    agents_url = f"https://github.com/{repo}/agents"
+    if target_url:
+        link_label = (
+            f"PR #{pr_number} (Draft PR & Copilot session)"
+            if pr_number is not None
+            else "Copilot session"
         )
+        return (
+            "\n\n---\n"
+            "> **Waiting for reply in the Copilot session** "
+            f"(do not reply on this issue): [{link_label}]({target_url}) "
+            f"· [Agents tab]({agents_url})"
+        )
+    return (
+        "\n\n---\n"
+        "> **Waiting for reply in the Copilot session** "
+        "(do not reply on this issue): open the active session in the "
+        f"[Repository Agents tab]({agents_url})."
+    )
 
 
 def handle_issue_reply(
@@ -109,12 +139,10 @@ def handle_issue_reply(
     issue_number: str,
     body: str,
     raw_labels: str = "",
-    awaiting_reply: bool = False,
-    agent_name: str = "intent-specifier",
+    include_session_link: bool = False,
+    session_url: str = "",
 ) -> None:
-    """Validate inputs, post issue comment, and update issue labels."""
-    if agent_name not in AGENT_CONFIGS:
-        raise ValueError(f"Unsupported AGENT_NAME: {agent_name!r}")
+    """Validate inputs, optionally append session link, post comment, and add labels."""
     if not repo:
         raise ValueError("REPO environment variable is required.")
     if not issue_number.isdigit() or int(issue_number) <= 0:
@@ -122,10 +150,15 @@ def handle_issue_reply(
     if not body.strip():
         raise ValueError("REPLY_BODY cannot be empty.")
 
-    agent_marker, awaiting_reply_label = AGENT_CONFIGS[agent_name]
     formatted_body = body.strip()
-    if agent_marker not in formatted_body:
-        formatted_body = f"{formatted_body}\n\n{agent_marker}"
+    if include_session_link:
+        target_url = session_url.strip()
+        pr_number: int | None = None
+        if not target_url:
+            pr_number, target_url = _find_linked_copilot_pr(
+                gateway.list_open_prs(repo), issue_number
+            )
+        formatted_body += _format_session_footer(repo, pr_number, target_url)
 
     available_labels = gateway.get_repo_labels(repo)
     requested_labels = [
@@ -133,34 +166,22 @@ def handle_issue_reply(
     ]
     valid_labels = [lbl for lbl in requested_labels if lbl in available_labels]
 
-    if (
-        awaiting_reply
-        and awaiting_reply_label in available_labels
-        and awaiting_reply_label not in valid_labels
-    ):
-        valid_labels.append(awaiting_reply_label)
-
     gateway.post_issue_comment(repo, issue_number, formatted_body)
 
     if valid_labels:
         gateway.add_issue_labels(repo, issue_number, valid_labels)
 
-    if not awaiting_reply:
-        current_labels = gateway.get_issue_labels(repo, issue_number)
-        if awaiting_reply_label in current_labels:
-            gateway.remove_issue_label(repo, issue_number, awaiting_reply_label)
-
 
 def main() -> int:
-    """CLI entrypoint for issue reply orchestration."""
+    """CLI entrypoint for one-way issue comment orchestration."""
     repo = os.environ.get("REPO", "").strip()
     issue_number = os.environ.get("ISSUE_NUMBER", "").strip()
     body = os.environ.get("REPLY_BODY", "").strip()
     raw_labels = os.environ.get("REPLY_LABELS", "")
-    awaiting_reply = os.environ.get("AWAITING_REPLY", "false").strip().lower() == "true"
-    agent_name = (
-        os.environ.get("AGENT_NAME", "intent-specifier").strip() or "intent-specifier"
+    include_session_link = (
+        os.environ.get("INCLUDE_SESSION_LINK", "false").strip().lower() == "true"
     )
+    session_url = os.environ.get("SESSION_URL", "").strip()
 
     try:
         handle_issue_reply(
@@ -169,8 +190,8 @@ def main() -> int:
             issue_number=issue_number,
             body=body,
             raw_labels=raw_labels,
-            awaiting_reply=awaiting_reply,
-            agent_name=agent_name,
+            include_session_link=include_session_link,
+            session_url=session_url,
         )
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
