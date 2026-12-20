@@ -16,7 +16,6 @@ _TYPE_TO_PREFIX: dict[str, str] = {
     "bug": "fix",
     "maintenance": "chore",
 }
-_AWAITING_REPLY_LABEL = "acceptance:awaiting-reply"
 _NOT_APPLICABLE_LABEL = "acceptance:not-applicable"
 _MAX_BODY_CHARS = 60000
 
@@ -373,14 +372,6 @@ def orchestrate_acceptance_setup(
     feature_branch = f"{branch_prefix}/issue-{issue_number}"
 
     repo_labels = gateway.get_repo_labels(repo)
-    if _AWAITING_REPLY_LABEL not in repo_labels:
-        gateway.create_label(
-            repo,
-            _AWAITING_REPLY_LABEL,
-            "fbca04",
-            "Acceptance-tester agent is awaiting human/architect reply",
-        )
-        repo_labels.add(_AWAITING_REPLY_LABEL)
     if _NOT_APPLICABLE_LABEL not in repo_labels:
         gateway.create_label(
             repo,
@@ -394,10 +385,8 @@ def orchestrate_acceptance_setup(
         gateway.create_branch(repo, feature_branch, "main")
 
     acceptance_marker = f"<!-- acceptance-sub-issue-for: #{issue_number} -->"
-    intent_marker = f"<!-- intent-sub-issue-for: #{issue_number} -->"
     existing_subs = gateway.list_sub_issues(repo, issue_number)
     sub_issue_number: int | None = None
-    intent_sub_number: int | None = None
     for sub in existing_subs:
         sub_body_text = str(sub.get("body") or "")
         num = sub.get("number")
@@ -405,13 +394,9 @@ def orchestrate_acceptance_setup(
             continue
         if acceptance_marker in sub_body_text and sub_issue_number is None:
             sub_issue_number = num
-        if intent_marker in sub_body_text and intent_sub_number is None:
-            intent_sub_number = num
 
     if sub_issue_number is None:
         comments = list(gateway.get_issue_comments(repo, issue_number))
-        if intent_sub_number is not None:
-            comments.extend(gateway.get_issue_comments(repo, intent_sub_number))
         sub_body = build_sub_issue_body(
             metadata, feature_branch, parent_issue, comments
         )
@@ -430,7 +415,9 @@ def orchestrate_acceptance_setup(
         f"Evaluate `.intent/issue-{issue_number}/intent.md` for Parent Issue "
         f"#{issue_number} on base branch `{feature_branch}` and either author the "
         f"frozen black-box acceptance test suite (stacked PR targeting "
-        f"`{feature_branch}`) or resolve as internal-only via `issue-reply.yaml`."
+        f"`{feature_branch}` for architect PR review) or resolve as internal-only "
+        f"via `issue-reply.yaml` (`include_session_link: true` only for pre-code "
+        f"spec gaps)."
     )
     gateway.assign_copilot_agent(
         repo,

@@ -1,32 +1,33 @@
-name: Issue Create Intent Setup
+name: Intent Triage
 
 on:
   issues:
-    types: [opened]
+    types: [labeled]
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "Parent GitHub issue number to provision an Intent Sub-Issue for"
+        description: "Issue number to assign to intent-specifier"
         required: true
         type: string
 
 permissions:
   contents: read
   issues: write
+  pull-requests: read
 
 concurrency:
-  group: issue-create-${{ inputs.issue_number || github.event.issue.number }}
+  group: intent-triage-${{ inputs.issue_number || github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
-  setup-intent:
-    name: Provision Intent Sub-Issue & Assign Intent Specifier
+  assign-intent-specifier:
+    name: Assign intent-specifier Agent
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (
+        github.event.label.name == 'intent:triage' &&
         github.event.issue.pull_request == null &&
-        github.event.issue.user.type != 'Bot' &&
-        !contains(github.event.issue.body || '', '<!-- intent-sub-issue-for: #') &&
+        github.event.issue.state == 'open' &&
         !contains(github.event.issue.body || '', '<!-- acceptance-sub-issue-for: #')
       )
     runs-on: ubuntu-26.04
@@ -43,10 +44,10 @@ jobs:
           app-id: ${{ vars.GH_APP_ID }}
           private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
 
-      - name: Setup Intent Sub-Issue & Assign Agent
+      - name: Assign intent-specifier to issue
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ inputs.issue_number || github.event.issue.number }}
-        run: python3 -m scripts.intent.setup_intent_workflow
+        run: python3 -m scripts.intent.triage_issue

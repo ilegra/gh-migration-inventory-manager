@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "GitHub issue number to reply to"
+        description: "GitHub issue number to comment on"
         required: true
         type: string
       body:
@@ -16,20 +16,21 @@ on:
         required: false
         default: ""
         type: string
-      awaiting_reply:
-        description: "Whether the agent is awaiting a human reply"
+      include_session_link:
+        description: "Append a direct link to the open Copilot PR/session asking the user to reply there"
         required: false
         default: false
         type: boolean
-      agent:
-        description: "Agent identifier posting the reply (intent-specifier or acceptance-tester)"
+      session_url:
+        description: "Explicit Copilot session or PR URL (optional; auto-detected when omitted)"
         required: false
-        default: "intent-specifier"
+        default: ""
         type: string
 
 permissions:
   contents: read
   issues: write
+  pull-requests: read
 
 concurrency:
   group: issue-reply-${{ inputs.issue_number }}
@@ -37,7 +38,7 @@ concurrency:
 
 jobs:
   reply:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -51,13 +52,13 @@ jobs:
           app-id: ${{ vars.GH_APP_ID }}
           private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
 
-      - name: Post issue reply and assign labels
+      - name: Post issue comment and apply validated labels
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           REPLY_BODY: ${{ inputs.body }}
           REPLY_LABELS: ${{ inputs.labels }}
-          AWAITING_REPLY: ${{ inputs.awaiting_reply }}
-          AGENT_NAME: ${{ inputs.agent }}
+          INCLUDE_SESSION_LINK: ${{ inputs.include_session_link }}
+          SESSION_URL: ${{ inputs.session_url }}
         run: python3 -m scripts.issue_reply

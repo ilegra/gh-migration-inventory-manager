@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from scripts.issue_reply import handle_issue_reply, main
 
@@ -13,29 +15,22 @@ class FakeIssueReplyGateway:
         self,
         *,
         repo_labels: set[str] | None = None,
-        issue_labels: dict[str, set[str]] | None = None,
+        open_prs: list[dict[str, Any]] | None = None,
         fail_on_comment: bool = False,
     ) -> None:
         self.repo_labels = set(
-            repo_labels
-            or {
-                "intent:awaiting-reply",
-                "acceptance:awaiting-reply",
-                "acceptance:not-applicable",
-                "bug",
-            }
+            repo_labels or {"acceptance:not-applicable", "bug", "enhancement"}
         )
-        self.issue_labels = {k: set(v) for k, v in (issue_labels or {}).items()}
+        self.open_prs = list(open_prs or [])
         self.fail_on_comment = fail_on_comment
         self.posted_comments: list[tuple[str, str]] = []
         self.added_labels: list[tuple[str, list[str]]] = []
-        self.removed_labels: list[tuple[str, str]] = []
 
     def get_repo_labels(self, repo: str) -> set[str]:
         return set(self.repo_labels)
 
-    def get_issue_labels(self, repo: str, issue_number: str) -> set[str]:
-        return set(self.issue_labels.get(issue_number, set()))
+    def list_open_prs(self, repo: str) -> list[dict[str, Any]]:
+        return list(self.open_prs)
 
     def post_issue_comment(self, repo: str, issue_number: str, body: str) -> None:
         if self.fail_on_comment:
@@ -43,18 +38,24 @@ class FakeIssueReplyGateway:
         self.posted_comments.append((issue_number, body))
 
     def add_issue_labels(self, repo: str, issue_number: str, labels: list[str]) -> None:
-        self.issue_labels.setdefault(issue_number, set()).update(labels)
         self.added_labels.append((issue_number, labels))
 
-    def remove_issue_label(self, repo: str, issue_number: str, label: str) -> None:
-        self.issue_labels.setdefault(issue_number, set()).discard(label)
-        self.removed_labels.append((issue_number, label))
 
-
-def test_given_valid_reply_with_awaiting_reply_true_when_handling_reply_then_posts_comment_and_adds_awaiting_label() -> (
+def test_given_session_link_requested_with_open_copilot_pr_when_handling_reply_then_appends_pr_and_agents_links() -> (
     None
 ):
-    gateway = FakeIssueReplyGateway()
+    gateway = FakeIssueReplyGateway(
+        open_prs=[
+            {
+                "number": 215,
+                "url": "https://github.com/org/repo/pull/215",
+                "headRefName": "copilot/issue-201",
+                "title": "Clarify CLI flag",
+                "body": "Relates to #201",
+                "files": [],
+            }
+        ]
+    )
 
     handle_issue_reply(
         gateway,
@@ -62,21 +63,60 @@ def test_given_valid_reply_with_awaiting_reply_true_when_handling_reply_then_pos
         issue_number="201",
         body="Need clarification on CLI flag.",
         raw_labels="`bug`, nonexistent-label",
-        awaiting_reply=True,
-        agent_name="acceptance-tester",
+        include_session_link=True,
     )
 
     assert len(gateway.posted_comments) == 1
-    assert gateway.posted_comments[0][0] == "201"
-    assert "<!-- acceptance-tester-agent -->" in gateway.posted_comments[0][1]
-    assert gateway.added_labels == [("201", ["bug", "acceptance:awaiting-reply"])]
-    assert gateway.removed_labels == []
+    issue_num, comment = gateway.posted_comments[0]
+    assert issue_num == "201"
+    assert "PR #215 (Draft PR & Copilot session)" in comment
+    assert "https://github.com/org/repo/pull/215" in comment
+    assert "https://github.com/org/repo/agents" in comment
+    assert gateway.added_labels == [("201", ["bug"])]
 
 
-def test_given_not_applicable_label_and_awaiting_false_when_handling_reply_then_applies_label_and_removes_awaiting_label() -> (
+def test_given_explicit_session_url_when_handling_reply_then_uses_provided_url() -> (
     None
 ):
-    gateway = FakeIssueReplyGateway(issue_labels={"201": {"acceptance:awaiting-reply"}})
+    gateway = FakeIssueReplyGateway()
+
+    handle_issue_reply(
+        gateway,
+        repo="org/repo",
+        issue_number="201",
+        body="Please confirm scope.",
+        include_session_link=True,
+        session_url="https://github.com/org/repo/sessions/abc123",
+    )
+
+    assert len(gateway.posted_comments) == 1
+    assert (
+        "https://github.com/org/repo/sessions/abc123" in gateway.posted_comments[0][1]
+    )
+
+
+def test_given_session_link_requested_without_matching_pr_when_handling_reply_then_falls_back_to_agents_tab() -> (
+    None
+):
+    gateway = FakeIssueReplyGateway(open_prs=[])
+
+    handle_issue_reply(
+        gateway,
+        repo="org/repo",
+        issue_number="201",
+        body="Need reproduction steps.",
+        include_session_link=True,
+    )
+
+    assert len(gateway.posted_comments) == 1
+    comment = gateway.posted_comments[0][1]
+    assert "https://github.com/org/repo/agents" in comment
+
+
+def test_given_session_link_disabled_when_handling_reply_then_posts_body_unchanged_with_valid_labels() -> (
+    None
+):
+    gateway = FakeIssueReplyGateway()
 
     handle_issue_reply(
         gateway,
@@ -84,25 +124,13 @@ def test_given_not_applicable_label_and_awaiting_false_when_handling_reply_then_
         issue_number="201",
         body="Internal-only CI change; no black-box acceptance test applies.",
         raw_labels="acceptance:not-applicable",
-        awaiting_reply=False,
-        agent_name="acceptance-tester",
+        include_session_link=False,
     )
 
+    assert gateway.posted_comments == [
+        ("201", "Internal-only CI change; no black-box acceptance test applies.")
+    ]
     assert gateway.added_labels == [("201", ["acceptance:not-applicable"])]
-    assert gateway.removed_labels == [("201", "acceptance:awaiting-reply")]
-
-
-def test_given_unsupported_agent_when_handling_reply_then_raises_value_error() -> None:
-    gateway = FakeIssueReplyGateway()
-
-    with pytest.raises(ValueError, match="Unsupported AGENT_NAME"):
-        handle_issue_reply(
-            gateway,
-            repo="org/repo",
-            issue_number="201",
-            body="Hello",
-            agent_name="unknown-agent",
-        )
 
 
 def test_given_gateway_failure_when_posting_reply_then_propagates_runtime_error() -> (
@@ -116,8 +144,6 @@ def test_given_gateway_failure_when_posting_reply_then_propagates_runtime_error(
             repo="org/repo",
             issue_number="100",
             body="Hello",
-            awaiting_reply=True,
-            agent_name="intent-specifier",
         )
 
 

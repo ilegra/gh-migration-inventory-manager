@@ -9,9 +9,7 @@ import subprocess  # nosec B404
 import sys
 from typing import Any, Protocol
 
-_AWAITING_REPLY_LABEL = "acceptance:awaiting-reply"
 _NOT_APPLICABLE_LABEL = "acceptance:not-applicable"
-_AGENT_MARKER = "<!-- acceptance-tester-agent -->"
 _SUB_ISSUE_FOR_RE = re.compile(r"<!--\s*acceptance-sub-issue-for:\s*#(\d+)\s*-->")
 _BASE_BRANCH_RE = re.compile(r"<!--\s*base-branch:\s*([^\s>]+)\s*-->")
 
@@ -135,9 +133,6 @@ def resolve_not_applicable_sub_issue(
     parent_issue_number = parent_match.group(1)
     base_branch = branch_match.group(1)
 
-    if _AWAITING_REPLY_LABEL in labels:
-        gateway.remove_issue_label(repo, sub_issue_number, _AWAITING_REPLY_LABEL)
-
     if str(sub_issue.get("state") or "").upper() != "CLOSED":
         gateway.close_issue(repo, sub_issue_number)
 
@@ -148,7 +143,6 @@ def resolve_not_applicable_sub_issue(
             f"No black-box acceptance specification required for `{base_branch}` "
             f"(verified on sub-issue #{sub_issue_number}). Ready for feature "
             "implementation.\n\n"
-            f"{_AGENT_MARKER}\n"
             f"{parent_marker}"
         )
         gateway.post_issue_comment(repo, parent_issue_number, parent_comment)
