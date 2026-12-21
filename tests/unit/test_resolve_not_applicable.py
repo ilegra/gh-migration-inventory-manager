@@ -161,3 +161,34 @@ def test_given_invalid_repo_when_running_resolve_main_then_returns_non_zero(
     monkeypatch.setenv("ISSUE_NUMBER", "201")
 
     assert main() == 1
+
+
+def test_given_resolved_sub_issue_when_running_main_then_writes_parent_issue_output(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    output_file = tmp_path / "github_output.txt"
+    gateway = FakeNotApplicableGateway(
+        issues={
+            "201": {
+                "state": "CLOSED",
+                "body": (
+                    "<!-- acceptance-sub-issue-for: #100 -->\n"
+                    "<!-- base-branch: feat/issue-100 -->"
+                ),
+                "labels": [{"name": "acceptance:not-applicable"}],
+            }
+        }
+    )
+    monkeypatch.setenv("REPO", "org/repo")
+    monkeypatch.setenv("ISSUE_NUMBER", "201")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output_file))
+    monkeypatch.setattr(
+        "scripts.acceptance.resolve_not_applicable.GhCliNotApplicableGateway",
+        lambda: gateway,
+    )
+
+    assert main() == 0
+    assert output_file.read_text(encoding="utf-8") == (
+        "resolved=true\nparent_issue_number=100\n"
+    )

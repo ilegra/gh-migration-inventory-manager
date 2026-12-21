@@ -104,16 +104,12 @@ def _extract_label_names(issue_payload: dict[str, Any]) -> set[str]:
     }
 
 
-def resolve_not_applicable_sub_issue(
+def _resolve_not_applicable_with_parent(
     gateway: NotApplicableGateway,
     *,
     repo: str,
     sub_issue_number: str,
-) -> bool:
-    """Close acceptance sub-issue labeled acceptance:not-applicable and notify parent.
-
-    Returns True when resolved, or False if the issue does not carry the label/markers.
-    """
+) -> tuple[bool, str | None]:
     if not repo or "/" not in repo:
         raise ValueError("REPO must be in 'owner/name' format.")
     if not sub_issue_number.isdigit() or int(sub_issue_number) <= 0:
@@ -122,13 +118,13 @@ def resolve_not_applicable_sub_issue(
     sub_issue = gateway.get_issue(repo, sub_issue_number)
     labels = _extract_label_names(sub_issue)
     if _NOT_APPLICABLE_LABEL not in labels:
-        return False
+        return False, None
 
     body = str(sub_issue.get("body") or "")
     parent_match = _SUB_ISSUE_FOR_RE.search(body)
     branch_match = _BASE_BRANCH_RE.search(body)
     if not parent_match or not branch_match:
-        return False
+        return False, None
 
     parent_issue_number = parent_match.group(1)
     base_branch = branch_match.group(1)
@@ -147,7 +143,23 @@ def resolve_not_applicable_sub_issue(
         )
         gateway.post_issue_comment(repo, parent_issue_number, parent_comment)
 
-    return True
+    return True, parent_issue_number
+
+
+def resolve_not_applicable_sub_issue(
+    gateway: NotApplicableGateway,
+    *,
+    repo: str,
+    sub_issue_number: str,
+) -> bool:
+    """Close acceptance sub-issue labeled acceptance:not-applicable and notify parent.
+
+    Returns True when resolved, or False if the issue does not carry the label/markers.
+    """
+    resolved, _ = _resolve_not_applicable_with_parent(
+        gateway, repo=repo, sub_issue_number=sub_issue_number
+    )
+    return resolved
 
 
 def main() -> int:
@@ -156,7 +168,7 @@ def main() -> int:
     issue_number = os.environ.get("ISSUE_NUMBER", "").strip()
 
     try:
-        resolved = resolve_not_applicable_sub_issue(
+        resolved, parent_issue_number = _resolve_not_applicable_with_parent(
             GhCliNotApplicableGateway(),
             repo=repo,
             sub_issue_number=issue_number,
@@ -169,6 +181,8 @@ def main() -> int:
     if github_output:
         with open(github_output, "a", encoding="utf-8") as handle:
             handle.write(f"resolved={'true' if resolved else 'false'}\n")
+            if parent_issue_number:
+                handle.write(f"parent_issue_number={parent_issue_number}\n")
 
     return 0
 
