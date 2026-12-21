@@ -56,3 +56,13 @@ jobs:
           REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: python3 scripts/issue-close/close_related_prs.py
+
+      - name: Start implementation setup for not-applicable acceptance sub-issue
+        if: github.event.action == 'labeled' && steps.resolve-not-applicable.outputs.resolved == 'true' && steps.resolve-not-applicable.outputs.parent_issue_number != ''
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PARENT_ISSUE_NUMBER: ${{ steps.resolve-not-applicable.outputs.parent_issue_number }}
+        run: |
+          gh workflow run implementation-setup.yaml --repo "${REPO}" \
+            -f issue_number="${PARENT_ISSUE_NUMBER}"
