@@ -1,0 +1,64 @@
+name: Implementation Sub-Issue Update
+
+on:
+  workflow_dispatch:
+    inputs:
+      sub_issue_number:
+        description: "Implementation Sub-Issue number to update"
+        required: true
+        type: string
+      body:
+        description: "Full validated markdown body for the Implementation Sub-Issue (optional)"
+        required: false
+        default: ""
+        type: string
+      add_labels:
+        description: "Comma-separated labels to add (e.g., plan:review)"
+        required: false
+        default: ""
+        type: string
+      remove_labels:
+        description: "Comma-separated labels to remove (e.g., plan:review)"
+        required: false
+        default: ""
+        type: string
+      enforce_unchecked_on_plan:
+        description: "Force all task checkboxes to unchecked [ ] (use for Phase A plan posts)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: impl-sub-issue-${{ inputs.sub_issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  update-sub-issue:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Generate App Token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
+
+      - name: Validate and update Implementation Sub-Issue
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          SUB_ISSUE_NUMBER: ${{ inputs.sub_issue_number }}
+          SUB_ISSUE_BODY: ${{ inputs.body }}
+          ADD_LABELS: ${{ inputs.add_labels }}
+          REMOVE_LABELS: ${{ inputs.remove_labels }}
+          ENFORCE_UNCHECKED_ON_PLAN: ${{ inputs.enforce_unchecked_on_plan }}
+        run: python3 -m scripts.implementation.update_sub_issue

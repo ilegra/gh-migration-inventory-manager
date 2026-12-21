@@ -707,6 +707,13 @@ poetry run pytest -m acceptance tests/acceptance -v
 
 - **`ci.yaml`**: Runs quality gates (Ruff, Mypy, Bandit, Gitleaks, Unit & Integration tests) on PRs and merges to `main`.
 - **`cd.yaml`**: Automates semantic version bumping, Git tagging, wheel/tarball packaging, and GitHub Release publication.
+- **Agent-Guided Implementation Phase** (`.github/agents/tech-lead.agent.md`, `.github/agents/impl-worker.agent.md`):
+  - **Handoff:** When `acceptance-spec-pr.yaml` merges a `copilot/*` PR that closes an open `<!-- acceptance-sub-issue-for: #N -->` sub-issue, it auto-dispatches `implementation-setup.yaml` (manual maintenance/refactor PRs do not trigger it).
+  - **Single Implementation Sub-Issue:** Tagged `<!-- impl-sub-issue-for: #N -->`; holds architectural fit, tradeoffs/deferred tech debt, acceptance traceability, wave checkboxes, and a collapsed stdlib-JSON DAG validated by `scripts/implementation/validate_plan.py`.
+  - **Interactive Approval Gate:** `tech-lead` posts the plan with `plan:review` via `impl-sub-issue-update.yaml` and a Copilot session link via `issue-reply.yaml`, halting until approved inside the session.
+  - **Delegated Execution & Incremental Checkpoints:** `tech-lead` executes one wave per turn, delegating each task (production code plus `tests/unit/` and `tests/integration/` per `AGENTS.md` §4) to a fresh `impl-worker` sub-agent inside an isolated `.worktrees/<task-id>` (`PYTHONPATH=src`). Merged commits carry `Impl-Task: <id>` trailers so `scripts/implementation/sync_task_checkboxes.py` reconciles checkboxes safely after each wave push.
+  - **PR Gate & Labels:** `impl-pr-gate.yaml` runs offline checks on intermediate wave checkpoints (keeping Draft), executes the live Green-State Gate (`scripts/implementation/verify_green_state.py`) once all tasks complete, marks the PR ready when green, and on merge closes the Implementation Sub-Issue and opens the final PR targeting `main`. Labels used: `plan:review`, `needs-human`, `acceptance:dispute`.
+  - **Environment Secrets (`copilot`):** Configure `GCP_SA_KEY`, `ACCEPTANCE_TEMPLATE_SPREADSHEET_ID`, and `ACCEPTANCE_SHARED_DRIVE_ID` in the `copilot` environment for serial Tech Lead live acceptance verification (never passed to `impl-worker` sub-agents).
 
 ### Documentation & Non-Code Updates
 Both CI and CD pipelines employ intelligent **path filtering** (`dorny/paths-filter`):

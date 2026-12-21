@@ -158,6 +158,10 @@ jobs:
     name: Close Sub-Issue & Notify Parent Issue on Spec Merge
     if: github.event.action == 'closed' && github.event.pull_request.merged == true
     runs-on: ubuntu-26.04
+    permissions:
+      issues: write
+      pull-requests: write
+      actions: write
     steps:
       - name: Generate App Token
         id: generate-token
@@ -172,6 +176,7 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           set -euo pipefail
           ISSUE_NUMBER=$(echo "${BASE_REF}" | sed -E 's|^(feat|fix|chore)/issue-([0-9]+)$|\2|')
@@ -183,10 +188,13 @@ jobs:
           SUB_ISSUE_NUM=$(gh api "/repos/${REPO}/issues/${ISSUE_NUMBER}/sub_issues" \
             --jq ".[] | select(.state == \"open\" and ((.body // \"\") | contains(\"<!-- acceptance-sub-issue-for: #${ISSUE_NUMBER} -->\"))) | .number" | head -n 1 || true)
 
-          if [[ -n "${SUB_ISSUE_NUM}" ]]; then
+          if [[ -n "${SUB_ISSUE_NUM}" && "${HEAD_REF}" == copilot/* ]]; then
             gh issue close "${SUB_ISSUE_NUM}" --repo "${REPO}" \
               --comment "Frozen Black-Box Acceptance Spec merged into \`${BASE_REF}\` via PR #${PR_NUMBER}."
+            gh workflow run implementation-setup.yaml --repo "${REPO}" \
+              -f issue_number="${ISSUE_NUMBER}"
+            gh issue comment "${ISSUE_NUMBER}" --repo "${REPO}" \
+              --body "Frozen Black-Box Acceptance Spec merged into \`${BASE_REF}\` via PR #${PR_NUMBER}. Auto-triggered implementation setup."
+          else
+            echo "No open acceptance sub-issue for copilot/* PR #${PR_NUMBER}; skipping implementation auto-trigger."
           fi
-
-          gh issue comment "${ISSUE_NUMBER}" --repo "${REPO}" \
-            --body "Frozen Black-Box Acceptance Spec merged into \`${BASE_REF}\` via PR #${PR_NUMBER}. Ready for feature implementation."

@@ -1,0 +1,284 @@
+name: Implementation PR Gate
+
+on:
+  pull_request:
+    branches:
+      - "feat/issue-*"
+      - "fix/issue-*"
+      - "chore/issue-*"
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: impl-pr-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  identify:
+    name: Identify Active Implementation Sub-Issue PR
+    if: github.event.pull_request.head.repo.fork == false
+    runs-on: ubuntu-26.04
+    outputs:
+      is_impl_pr: ${{ steps.check.outputs.is_impl_pr }}
+      issue_number: ${{ steps.check.outputs.issue_number }}
+      sub_issue_number: ${{ steps.check.outputs.sub_issue_number }}
+    steps:
+      - name: Generate App Token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
+
+      - name: Check PR belongs to open Implementation Sub-Issue
+        id: check
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ "${HEAD_REF}" != copilot/* ]]; then
+            echo "Non-copilot PR (${HEAD_REF}); skipping implementation gate."
+            echo "is_impl_pr=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ISSUE_NUMBER=$(echo "${BASE_REF}" | sed -E 's|^(feat|fix|chore)/issue-([0-9]+)$|\2|')
+          if [[ ! "${ISSUE_NUMBER}" =~ ^[0-9]+$ ]]; then
+            echo "is_impl_pr=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PR_BODY=$(gh pr view "${PR_NUMBER}" --repo "${REPO}" --json body -q .body || echo "")
+          ACCEPTANCE_SUB=$(gh api "/repos/${REPO}/issues/${ISSUE_NUMBER}/sub_issues" \
+            --jq ".[] | select(.state == \"open\" and ((.body // \"\") | contains(\"<!-- acceptance-sub-issue-for: #${ISSUE_NUMBER} -->\"))) | .number" | head -n 1 || true)
+
+          if [[ -n "${ACCEPTANCE_SUB}" && "${PR_BODY}" == *"#${ACCEPTANCE_SUB}"* ]]; then
+            echo "PR #${PR_NUMBER} belongs to open Acceptance Sub-Issue #${ACCEPTANCE_SUB}; skipping."
+            echo "is_impl_pr=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          IMPL_SUB=$(gh api "/repos/${REPO}/issues/${ISSUE_NUMBER}/sub_issues" \
+            --jq ".[] | select(.state == \"open\" and ((.body // \"\") | contains(\"<!-- impl-sub-issue-for: #${ISSUE_NUMBER} -->\"))) | .number" | head -n 1 || true)
+
+          if [[ -z "${IMPL_SUB}" ]]; then
+            echo "No open Implementation Sub-Issue for #${ISSUE_NUMBER}; skipping."
+            echo "is_impl_pr=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "is_impl_pr=true" >> "$GITHUB_OUTPUT"
+          echo "issue_number=${ISSUE_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "sub_issue_number=${IMPL_SUB}" >> "$GITHUB_OUTPUT"
+
+  verify-implementation:
+    name: Verify Wave Offline Gates & Final Green State
+    needs: [identify]
+    if: github.event.action != 'closed' && needs.identify.outputs.is_impl_pr == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Generate App Token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Poetry
+        run: curl -sSL https://install.python-poetry.org | python3 -
+
+      - name: Configure Poetry Path
+        run: echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Install dependencies
+        id: install-deps
+        run: poetry install --with dev
+
+      - name: Check Wave Completion (Read-Only)
+        id: progress
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          SUB_ISSUE_NUMBER: ${{ needs.identify.outputs.sub_issue_number }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          gh api "/repos/${REPO}/issues/${SUB_ISSUE_NUMBER}" -q '.body // ""' > /tmp/impl-sub-issue.md
+          python3 -m scripts.implementation.sync_task_checkboxes \
+            --markdown /tmp/impl-sub-issue.md \
+            --base-ref "origin/${BASE_REF}" \
+            --head-ref HEAD \
+            --json-out /tmp/sync-status.json || true
+          cat /tmp/sync-status.json
+          ALL_COMPLETE=$(python3 -c 'import json; print(str(json.load(open("/tmp/sync-status.json"))["all_tasks_complete"]).lower())')
+          NEXT_WAVE=$(python3 -c 'import json; v=json.load(open("/tmp/sync-status.json"))["next_wave"]; print("" if v is None else v)')
+          echo "all_tasks_complete=${ALL_COMPLETE}" >> "$GITHUB_OUTPUT"
+          echo "next_wave=${NEXT_WAVE}" >> "$GITHUB_OUTPUT"
+
+      - name: Run Ruff (Lint)
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run ruff check src tests
+
+      - name: Run Ruff (Format Check)
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run ruff format --check src tests
+
+      - name: Run Mypy (Type Check)
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run mypy src tests
+
+      - name: Run Bandit SAST
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run bandit -r src
+
+      - name: Run Unit Tests
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run pytest tests/unit -v
+
+      - name: Run Acceptance Architectural Guards
+        if: (success() || failure()) && steps.install-deps.outcome == 'success'
+        run: poetry run pytest tests/acceptance/test_architectural_guards.py -v
+
+      - name: Post Intermediate Wave Checkpoint Comment
+        if: success() && steps.progress.outputs.all_tasks_complete != 'true'
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          NEXT_WAVE: ${{ steps.progress.outputs.next_wave }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > /tmp/wave-checkpoint.md
+          import json
+          import os
+          status = json.load(open("/tmp/sync-status.json", encoding="utf-8"))
+          remaining = ", ".join(f"`{t}`" for t in status.get("remaining_tasks", [])) or "none"
+          next_wave = os.environ.get("NEXT_WAVE", "") or "N/A"
+          print("<!-- implementation-wave-checkpoint -->")
+          print("## Wave Checkpoint Passed (Offline Gates Green)")
+          print("")
+          print(f"- **Remaining tasks:** {remaining}")
+          print(f"- **Next wave to resume:** `{next_wave}`")
+          print("- PR remains in **Draft** until all tasks complete and the live Green-State Gate passes.")
+          PY
+          EXISTING_ID=$(gh api "/repos/${REPO}/issues/${PR_NUMBER}/comments" \
+            --jq '.[] | select(.body | contains("<!-- implementation-wave-checkpoint -->")) | .id' | head -n 1 || true)
+          if [[ -n "${EXISTING_ID}" ]]; then
+            gh api --method PATCH "/repos/${REPO}/issues/comments/${EXISTING_ID}" \
+              -F body=@/tmp/wave-checkpoint.md >/dev/null
+          else
+            gh pr comment "${PR_NUMBER}" --repo "${REPO}" --body-file /tmp/wave-checkpoint.md
+          fi
+
+      - name: Set up GCP Credentials from Secret
+        if: success() && steps.progress.outputs.all_tasks_complete == 'true'
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          if [ -n "$GCP_SA_KEY" ]; then
+            echo "$GCP_SA_KEY" > gcp-key.json
+          fi
+
+      - name: Execute Live Acceptance Tests & Verify Green State
+        if: success() && steps.progress.outputs.all_tasks_complete == 'true'
+        env:
+          ACCEPTANCE_TEMPLATE_SPREADSHEET_ID: ${{ secrets.ACCEPTANCE_TEMPLATE_SPREADSHEET_ID || vars.ACCEPTANCE_TEMPLATE_SPREADSHEET_ID }}
+          ACCEPTANCE_SHARED_DRIVE_ID: ${{ secrets.ACCEPTANCE_SHARED_DRIVE_ID || vars.ACCEPTANCE_SHARED_DRIVE_ID }}
+        run: |
+          set +e
+          poetry run pytest -m acceptance tests/acceptance -v --junitxml=/tmp/green-state.xml
+          set -e
+
+          python3 -m scripts.implementation.verify_green_state \
+            --junit-xml /tmp/green-state.xml \
+            --markdown-out /tmp/green-state-report.md
+          cat /tmp/green-state-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up GCP Credentials
+        if: always()
+        run: rm -f gcp-key.json
+
+      - name: Post Green-State Comment & Mark Draft PR Ready
+        if: (success() || failure()) && steps.progress.outputs.all_tasks_complete == 'true'
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          IS_DRAFT: ${{ github.event.pull_request.draft }}
+          HEAD_REF: ${{ github.head_ref }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          if [[ -f /tmp/green-state-report.md ]]; then
+            EXISTING_ID=$(gh api "/repos/${REPO}/issues/${PR_NUMBER}/comments" \
+              --jq '.[] | select(.body | contains("<!-- implementation-green-state -->")) | .id' | head -n 1 || true)
+            if [[ -n "${EXISTING_ID}" ]]; then
+              gh api --method PATCH "/repos/${REPO}/issues/comments/${EXISTING_ID}" \
+                -F body=@/tmp/green-state-report.md >/dev/null
+            else
+              gh pr comment "${PR_NUMBER}" --repo "${REPO}" --body-file /tmp/green-state-report.md
+            fi
+          fi
+          if [[ "${JOB_STATUS}" == "success" && "${IS_DRAFT}" == "true" && "${HEAD_REF}" == copilot/* ]]; then
+            gh pr ready "${PR_NUMBER}" --repo "${REPO}"
+          fi
+
+  finalize-merged-impl:
+    name: Close Implementation Sub-Issue & Open Final PR to main
+    needs: [identify]
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      needs.identify.outputs.is_impl_pr == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Generate App Token
+        id: generate-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GH_APP_ID }}
+          private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
+
+      - name: Close Impl Sub-Issue & Ensure Final PR to main
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.base_ref }}
+          ISSUE_NUMBER: ${{ needs.identify.outputs.issue_number }}
+          SUB_ISSUE_NUMBER: ${{ needs.identify.outputs.sub_issue_number }}
+        run: |
+          set -euo pipefail
+          gh issue close "${SUB_ISSUE_NUMBER}" --repo "${REPO}" \
+            --comment "Implementation merged into \`${BASE_REF}\` via PR #${PR_NUMBER}."
+
+          EXISTING_FINAL_PR=$(gh pr list --repo "${REPO}" --base main --head "${BASE_REF}" --state open --json number -q '.[0].number // ""')
+          if [[ -z "${EXISTING_FINAL_PR}" ]]; then
+            PARENT_TITLE=$(gh issue view "${ISSUE_NUMBER}" --repo "${REPO}" --json title -q .title)
+            gh pr create --repo "${REPO}" \
+              --base main \
+              --head "${BASE_REF}" \
+              --title "${PARENT_TITLE}" \
+              --body "Closes #${ISSUE_NUMBER}\n\nAutomated implementation PR from \`${BASE_REF}\` after Green-State acceptance verification."
+          else
+            echo "Final PR #${EXISTING_FINAL_PR} already exists for ${BASE_REF} -> main."
+          fi
