@@ -5,6 +5,7 @@ on:
     types: [closed, labeled]
 
 permissions:
+  actions: write
   contents: read
   issues: write
   pull-requests: write
@@ -60,7 +61,7 @@ jobs:
       - name: Start implementation setup for not-applicable acceptance sub-issue
         if: github.event.action == 'labeled' && steps.resolve-not-applicable.outputs.resolved == 'true' && steps.resolve-not-applicable.outputs.parent_issue_number != ''
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PARENT_ISSUE_NUMBER: ${{ steps.resolve-not-applicable.outputs.parent_issue_number }}
         run: |

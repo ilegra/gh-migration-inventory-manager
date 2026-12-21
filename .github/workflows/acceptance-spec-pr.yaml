@@ -11,6 +11,7 @@ on:
       - "tests/acceptance/**"
 
 permissions:
+  actions: write
   contents: read
   issues: write
   pull-requests: write
@@ -173,6 +174,7 @@ jobs:
       - name: Close Acceptance Sub-Issue & Update Parent Issue
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          DISPATCH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_REF: ${{ github.base_ref }}
@@ -191,7 +193,7 @@ jobs:
           if [[ -n "${SUB_ISSUE_NUM}" && "${HEAD_REF}" == copilot/* ]]; then
             gh issue close "${SUB_ISSUE_NUM}" --repo "${REPO}" \
               --comment "Frozen Black-Box Acceptance Spec merged into \`${BASE_REF}\` via PR #${PR_NUMBER}."
-            gh workflow run implementation-setup.yaml --repo "${REPO}" \
+            GH_TOKEN="${DISPATCH_TOKEN}" gh workflow run implementation-setup.yaml --repo "${REPO}" \
               -f issue_number="${ISSUE_NUMBER}"
             gh issue comment "${ISSUE_NUMBER}" --repo "${REPO}" \
               --body "Frozen Black-Box Acceptance Spec merged into \`${BASE_REF}\` via PR #${PR_NUMBER}. Auto-triggered implementation setup."
