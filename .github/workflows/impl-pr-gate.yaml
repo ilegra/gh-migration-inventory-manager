@@ -119,20 +119,16 @@ jobs:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           REPO: ${{ github.repository }}
           SUB_ISSUE_NUMBER: ${{ needs.identify.outputs.sub_issue_number }}
-          BASE_REF: ${{ github.base_ref }}
         run: |
           set -euo pipefail
           gh api "/repos/${REPO}/issues/${SUB_ISSUE_NUMBER}" -q '.body // ""' > /tmp/impl-sub-issue.md
-          python3 -m scripts.implementation.sync_task_checkboxes \
-            --markdown /tmp/impl-sub-issue.md \
-            --base-ref "origin/${BASE_REF}" \
-            --head-ref HEAD \
-            --json-out /tmp/sync-status.json || true
-          cat /tmp/sync-status.json
-          ALL_COMPLETE=$(python3 -c 'import json; print(str(json.load(open("/tmp/sync-status.json"))["all_tasks_complete"]).lower())')
-          NEXT_WAVE=$(python3 -c 'import json; v=json.load(open("/tmp/sync-status.json"))["next_wave"]; print("" if v is None else v)')
-          echo "all_tasks_complete=${ALL_COMPLETE}" >> "$GITHUB_OUTPUT"
-          echo "next_wave=${NEXT_WAVE}" >> "$GITHUB_OUTPUT"
+          if grep -Eq '^- \[ \] ' /tmp/impl-sub-issue.md; then
+            echo "all_tasks_complete=false" >> "$GITHUB_OUTPUT"
+          elif grep -Eq '^- \[[xX]\] ' /tmp/impl-sub-issue.md; then
+            echo "all_tasks_complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "all_tasks_complete=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Run Ruff (Lint)
         if: (success() || failure()) && steps.install-deps.outcome == 'success'
@@ -164,22 +160,15 @@ jobs:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          NEXT_WAVE: ${{ steps.progress.outputs.next_wave }}
         run: |
           set -euo pipefail
-          python3 - <<'PY' > /tmp/wave-checkpoint.md
-          import json
-          import os
-          status = json.load(open("/tmp/sync-status.json", encoding="utf-8"))
-          remaining = ", ".join(f"`{t}`" for t in status.get("remaining_tasks", [])) or "none"
-          next_wave = os.environ.get("NEXT_WAVE", "") or "N/A"
-          print("<!-- implementation-wave-checkpoint -->")
-          print("## Wave Checkpoint Passed (Offline Gates Green)")
-          print("")
-          print(f"- **Remaining tasks:** {remaining}")
-          print(f"- **Next wave to resume:** `{next_wave}`")
-          print("- PR remains in **Draft** until all tasks complete and the live Green-State Gate passes.")
-          PY
+          cat <<'EOF' > /tmp/wave-checkpoint.md
+          <!-- implementation-wave-checkpoint -->
+          ## Wave Checkpoint Passed (Offline Gates Green)
+
+          - Unchecked tasks remain on the Implementation Sub-Issue.
+          - PR remains in **Draft** until `tech-lead` completes all tasks and the live Green-State Gate passes.
+          EOF
           EXISTING_ID=$(gh api "/repos/${REPO}/issues/${PR_NUMBER}/comments" \
             --jq '.[] | select(.body | contains("<!-- implementation-wave-checkpoint -->")) | .id' | head -n 1 || true)
           if [[ -n "${EXISTING_ID}" ]]; then

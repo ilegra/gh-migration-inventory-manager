@@ -17,11 +17,11 @@
 
 ## Final Task List & Wave Checkboxes
 ### Wave 1 — <Purpose> (serial | parallel: <why>)
-- [ ] `T1` <Concise task summary> (`<allowed_files>`)
+- [ ] `T1` <Concise task summary> (`<allowed_files>`) — verify: `<test command>`
 
 ### Wave 2 — <Purpose> (serial | parallel: <why>)
-- [ ] `T2` <Concise task summary> (`<allowed_files>`)
-- [ ] `T3` <Concise task summary> (`<allowed_files>`)
+- [ ] `T2` <Concise task summary> (`<allowed_files>`) — verify: `<test command>`
+- [ ] `T3` <Concise task summary> (`<allowed_files>`) — verify: `<test command>`
 
 ### Fix-Up Tasks (appended only if a gate fails)
 <!-- - [ ] `F1` <Targeted fix summary> (`<allowed_files>`) -->
@@ -30,31 +30,3 @@
 - **Risks & Edge Cases:** <API/permission/rate-limit caveats>
 - **Validation Strategy:** <Unit, integration, AST guard, and live acceptance verification>
 - **Rollback Notes:** <Revert/isolation impact>
-
-<details>
-<summary>Structured Task DAG</summary>
-
-```json
-{
-  "issue_number": 0,
-  "max_retries": 3,
-  "acceptance_map": {
-    "test_given_example_when_action_then_outcome": ["T1"]
-  },
-  "tasks": [
-    {
-      "id": "T1",
-      "wave": 1,
-      "depends_on": [],
-      "allowed_files": [
-        "src/gh_migration_inventory_manager/example.py",
-        "tests/unit/test_example.py"
-      ],
-      "summary": "Replace with concrete bounded task summary",
-      "verification": "PYTHONPATH=src poetry run pytest tests/unit/test_example.py -v"
-    }
-  ]
-}
-```
-
-</details>

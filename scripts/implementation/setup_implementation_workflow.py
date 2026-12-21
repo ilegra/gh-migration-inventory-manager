@@ -283,9 +283,8 @@ def orchestrate_implementation_setup(
         f"Act as tech-lead for Parent Issue #{issue_number} on base branch "
         f"`{resolved_branch}`. Start in Phase A (read-only planning): inspect the "
         f"current architecture, `.intent/issue-{issue_number}/intent.md`, and frozen "
-        f"acceptance tests under `tests/acceptance/`; validate your JSON DAG with "
-        f"`scripts/implementation/validate_plan.py`; persist plan and `plan:review` "
-        f"label via `.github/workflows/impl-sub-issue-update.yaml`; post the review "
+        f"acceptance tests under `tests/acceptance/`; write the plan and `plan:review` "
+        f"label directly to this sub-issue via `issue_write`; post the review "
         f"request with `issue-reply.yaml` (`include_session_link: true`); and HALT "
         f"for interactive human approval before creating worktrees or delegating tasks."
     )
