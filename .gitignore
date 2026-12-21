@@ -220,3 +220,6 @@ __marimo__/
 .streamlit/secrets.toml
 gcp-key.json
 .agents/mcp_config.json
+
+# Ephemeral agent git worktrees
+.worktrees/
