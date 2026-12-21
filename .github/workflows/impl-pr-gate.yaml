@@ -50,7 +50,7 @@ jobs:
             exit 0
           fi
 
-          ISSUE_NUMBER=$(echo "${BASE_REF}" | sed -E 's|^(feat|fix|chore)/issue-([0-9]+)$|\2|')
+          ISSUE_NUMBER=$(echo "${BASE_REF}" | sed -E 's#^(feat|fix|chore)/issue-([0-9]+)$#\2#')
           if [[ ! "${ISSUE_NUMBER}" =~ ^[0-9]+$ ]]; then
             echo "is_impl_pr=false" >> "$GITHUB_OUTPUT"
             exit 0
