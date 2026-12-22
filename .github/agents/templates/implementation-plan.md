@@ -1,32 +1,42 @@
 <!-- impl-sub-issue-for: #<N> -->
-# Implementation Plan: #<N> — <Short Title>
+# Technical Design Plan: #<N> — <Short Title>
 
 ## Current Architecture & Solution Fit
-- **Goals & Boundaries:** <How this change fits the repository's decoupled discovery/orchestration architecture in `AGENTS.md`>
-- **Existing Components & Interfaces Reused:** <e.g., `scrap.py` protocols, `converter.py` converters, `scrap_diff.py` diff engine, `inventory.py`, `google.py`, `cli.py`>
-- **New/Modified Modules:** <Brief overview of seams and layering>
+- **Goals & Boundaries:** <What changes, what explicitly does not, and alignment with `AGENTS.md` architecture boundaries>
+- **Repository Structure Impact:** <Concise tree or table showing where new/modified paths sit in the current layout; state explicitly whether the existing structure stays as-is or adapts and why; cite reused precedents or justified divergences>
+
+```mermaid
+%% Choose the stable GitHub-supported diagram(s) that best communicate this change:
+%% - flowchart (component boundaries / data flow)
+%% - sequenceDiagram (runtime interactions / request or error flow)
+%% - stateDiagram-v2 (lifecycle / state transitions)
+%% - classDiagram / erDiagram (types, protocols, or data schemas)
+```
+
+## Proposed Architecture & Key Structures
+- **Main Components (New vs. Reused):** <Responsibility of each component in one sentence; mark whether new or reused>
+- **Data Structures, State & Lifecycle:** <Core models/payloads/stores, ownership, mutability, isolation scope, initialization and cleanup/teardown guarantees>
+- **Design Rationale (Complexity & Depth):** <How modules stay deep with minimal leakage, avoiding unnecessary config knobs, pass-through layers, or temporal splits>
+
+## Key Interfaces & Component Interactions
+> Contract-level only (no implementation code). Omit for trivial single-function fixes where no boundary changes.
+
+| Component / Interface | Primary Operations / Entrypoints | Inputs / Outputs & Key Errors | Collaborates With |
+| :--- | :--- | :--- | :--- |
+| `<Module / Protocol / Fixture / CLI>` | `<op(args) -> result>` | `<Key args, return shape, failure modes>` | `<Collaborators>` |
+
+- **Interaction / Error Flow:** <Brief walkthrough (or companion `sequenceDiagram` above) of happy path, failure/rollback path, and state visibility across boundaries>
+
+## Intent & Acceptance Coverage
+| Intent Criterion / Frozen Acceptance Test | Satisfied By Component / Flow |
+| :--- | :--- |
+| `<criterion or test_given_..._when_..._then_...>` | `<Component / contract / interaction path>` |
 
 ## Design Tradeoffs & Deferred Tech Debt (Out of Scope)
-- **Tradeoffs:** <Key technical decisions and alternatives considered>
-- **Deferred Tech Debt:** <Pre-existing issues noticed during planning that remain explicitly out of scope>
-
-## Acceptance-to-Task Traceability
-| Frozen Acceptance Test | Satisfied By Task(s) |
-| :--- | :--- |
-| `<test_given_..._when_..._then_...>` | `T1`, `T2` |
-
-## Final Task List & Wave Checkboxes
-### Wave 1 — <Purpose> (serial | parallel: <why>)
-- [ ] `T1` <Concise task summary> (`<allowed_files>`) — verify: `<test command>`
-
-### Wave 2 — <Purpose> (serial | parallel: <why>)
-- [ ] `T2` <Concise task summary> (`<allowed_files>`) — verify: `<test command>`
-- [ ] `T3` <Concise task summary> (`<allowed_files>`) — verify: `<test command>`
-
-### Fix-Up Tasks (appended only if a gate fails)
-<!-- - [ ] `F1` <Targeted fix summary> (`<allowed_files>`) -->
+- **Tradeoffs:** <Key technical decisions and rejected alternatives with rationale>
+- **Deferred Tech Debt:** <Pre-existing issues noticed during design that remain explicitly out of scope>
 
 ## Risks, Validation & Rollback Notes
-- **Risks & Edge Cases:** <API/permission/rate-limit caveats>
-- **Validation Strategy:** <Unit, integration, AST guard, and live acceptance verification>
+- **Risks & Edge Cases:** <API/permission/rate-limit/isolation/state caveats>
+- **Validation Strategy:** <Unit, integration, AST guard, and live acceptance verification approach>
 - **Rollback Notes:** <Revert/isolation impact>
