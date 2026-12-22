@@ -23,10 +23,10 @@ packages = [{ include = "gh_migration_inventory_manager", from = "src" }]
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.2.0"
 pytest-cov = "^7.1.0"
-ruff = "^0.17.7"
-mypy = "^2.4.1"
+ruff = "^0.17.8"
+mypy = "^2.5.0"
 bandit = "^1.7.10"
-pre-commit = "^4.0.0"
+pre-commit = "^4.7.0"
 pytestarch = "^5.1.1"
 
 [build-system]
