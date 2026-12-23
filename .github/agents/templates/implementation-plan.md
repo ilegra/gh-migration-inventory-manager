@@ -1,42 +1,50 @@
 <!-- impl-sub-issue-for: #<N> -->
-# Technical Design Plan: #<N> — <Short Title>
+# Technical Design: #<N> — <Short Title>
 
-## Current Architecture & Solution Fit
-- **Goals & Boundaries:** <What changes, what explicitly does not, and alignment with `AGENTS.md` architecture boundaries>
-- **Repository Structure Impact:** <Concise tree or table showing where new/modified paths sit in the current layout; state explicitly whether the existing structure stays as-is or adapts and why; cite reused precedents or justified divergences>
+## Context & Repository Structure
+- **Goal & Non-Goals:** <1–2 sentences: what changes and what stays out of scope>
+- **Structure Adaptation:** <`Unchanged` or `Adapts: <why>` — cite reused precedent vs. deliberate divergence>
 
-```mermaid
-%% Choose the stable GitHub-supported diagram(s) that best communicate this change:
-%% - flowchart (component boundaries / data flow)
-%% - sequenceDiagram (runtime interactions / request or error flow)
-%% - stateDiagram-v2 (lifecycle / state transitions)
-%% - classDiagram / erDiagram (types, protocols, or data schemas)
+```text
+<short tree of new/modified paths vs. existing neighbors, marked [NEW] / [MODIFY]>
 ```
 
-## Proposed Architecture & Key Structures
-- **Main Components (New vs. Reused):** <Responsibility of each component in one sentence; mark whether new or reused>
-- **Data Structures, State & Lifecycle:** <Core models/payloads/stores, ownership, mutability, isolation scope, initialization and cleanup/teardown guarantees>
-- **Design Rationale (Complexity & Depth):** <How modules stay deep with minimal leakage, avoiding unnecessary config knobs, pass-through layers, or temporal splits>
+## Architecture & Entities
+> Name concrete modules, classes, dataclasses, `Protocol`s, and fixtures. Prefer diagrams over prose; strict formal UML is not required.
 
-## Key Interfaces & Component Interactions
-> Contract-level only (no implementation code). Omit for trivial single-function fixes where no boundary changes.
+```mermaid
+%% Structural view: classDiagram (entities, fields, key methods, relationships)
+%% or flowchart (component boundaries / data flow). Keep labels concise.
+```
 
-| Component / Interface | Primary Operations / Entrypoints | Inputs / Outputs & Key Errors | Collaborates With |
-| :--- | :--- | :--- | :--- |
-| `<Module / Protocol / Fixture / CLI>` | `<op(args) -> result>` | `<Key args, return shape, failure modes>` | `<Collaborators>` |
+- **State & Lifecycle:** <1–2 bullets: ownership, mutability, isolation scope, init/teardown invariants>
+- **Design Choices (Depth & Hiding):** <1–2 bullets: key boundary that hides complexity or prevents leakage>
 
-- **Interaction / Error Flow:** <Brief walkthrough (or companion `sequenceDiagram` above) of happy path, failure/rollback path, and state visibility across boundaries>
+## Key Interactions & Contracts
+
+```mermaid
+%% Interaction / lifecycle view (sequenceDiagram or stateDiagram-v2) when runtime
+%% ordering, mutation/read-back, error paths, or startup/teardown matter. Omit if trivial.
+```
+
+### Representative Signatures & Snippets
+> Typed stubs (`...`), payload/seed shapes, or ≤20-line snippets for non-obvious mechanics. Omit boilerplate and full implementations.
+
+```python
+# Key classes / Protocols / dataclasses / fixture or entrypoint signatures
+```
+
+| Contract / Type | Responsibility | Key Failure / Error Mode |
+| :--- | :--- | :--- |
+| `<ClassName / fixture / module>` | `<one-line purpose>` | `<exceptions / HTTP status / rollback>` |
 
 ## Intent & Acceptance Coverage
-| Intent Criterion / Frozen Acceptance Test | Satisfied By Component / Flow |
+| Criterion / Frozen Acceptance Test | Satisfied By (`Class` / `Flow`) |
 | :--- | :--- |
-| `<criterion or test_given_..._when_..._then_...>` | `<Component / contract / interaction path>` |
+| `<criterion or test_given_..._when_..._then_...>` | `<Named class/interface + flow>` |
 
-## Design Tradeoffs & Deferred Tech Debt (Out of Scope)
-- **Tradeoffs:** <Key technical decisions and rejected alternatives with rationale>
-- **Deferred Tech Debt:** <Pre-existing issues noticed during design that remain explicitly out of scope>
-
-## Risks, Validation & Rollback Notes
-- **Risks & Edge Cases:** <API/permission/rate-limit/isolation/state caveats>
-- **Validation Strategy:** <Unit, integration, AST guard, and live acceptance verification approach>
-- **Rollback Notes:** <Revert/isolation impact>
+## Tradeoffs, Risks & Validation
+- **Tradeoffs:** <1–2 crisp bullets: chosen approach vs. rejected alternative>
+- **Deferred Tech Debt:** <Out-of-scope items only>
+- **Risks & Edge Cases:** <Short bullets — no paragraphs>
+- **Validation & Rollback:** <Test layers/gates to run after approval; revert scope>
