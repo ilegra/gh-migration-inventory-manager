@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from .github_state import GitHubFakeState
@@ -97,7 +97,8 @@ class GitHubFakeServer:
 
     def __init__(
         self,
-        seed_overrides: Mapping[str, object] | None = None,
+        *,
+        seed: Mapping[str, object] | None = None,
         scenario: ScenarioConfig | None = None,
     ) -> None:
         """Create an independent server definition without opening a socket."""
@@ -106,13 +107,13 @@ class GitHubFakeServer:
             resource: seeded_state.read(resource)
             for resource in GitHubFakeState.RESOURCES
         }
-        if seed_overrides is not None:
-            unknown = set(seed_overrides) - set(GitHubFakeState.RESOURCES)
+        if seed is not None:
+            unknown = set(seed) - set(GitHubFakeState.RESOURCES)
             if unknown:
                 raise ValueError(
                     f"Unknown GitHub fake seed resources: {sorted(unknown)}"
                 )
-            for resource, records in seed_overrides.items():
+            for resource, records in seed.items():
                 resources[resource] = deepcopy(records)
         self._state = GitHubFakeState(resources)
         self._scenario = ScenarioConfig() if scenario is None else scenario
@@ -375,6 +376,8 @@ class GitHubFakeServer:
     ) -> _Response:
         organization = values["org"]
         team_slug = values["team_slug"]
+        if values["owner"] != organization:
+            raise LookupError
         repository = self._require_repository(values["owner"], values["repo"])
         grants = self._grants_for(organization, team_slug)
         if not grants:
@@ -649,3 +652,14 @@ class GitHubFakeServer:
                         for name, value in zip(names, match.groups(), strict=True)
                     }
         return None, {}
+
+
+class GitHubFakeFactory(Protocol):
+    """Create and start an isolated GitHub fake server for a test."""
+
+    def __call__(
+        self,
+        *,
+        seed: Mapping[str, object] | None = None,
+        scenario: ScenarioConfig | None = None,
+    ) -> GitHubFakeServer: ...

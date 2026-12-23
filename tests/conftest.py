@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
-from collections.abc import Callable, Generator, Mapping
+from collections.abc import Generator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,7 +16,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from fakes.github_server import GitHubFakeServer, ScenarioConfig
+from fakes.github_server import GitHubFakeFactory, GitHubFakeServer, ScenarioConfig
 from gh_migration_inventory_manager.google import (
     Credentials,
     Row,
@@ -84,15 +84,16 @@ def mock_spreadsheet(mock_sheets_service: MagicMock) -> Spreadsheet:
 
 
 @pytest.fixture
-def github_fake_factory() -> Generator[Callable[..., GitHubFakeServer], None, None]:
+def github_fake_factory() -> Generator[GitHubFakeFactory, None, None]:
     """Create isolated local GitHub fakes and stop all of them at teardown."""
     servers: list[GitHubFakeServer] = []
 
     def create_server(
-        seed_overrides: Mapping[str, object] | None = None,
+        *,
+        seed: Mapping[str, object] | None = None,
         scenario: ScenarioConfig | None = None,
     ) -> GitHubFakeServer:
-        server = GitHubFakeServer(seed_overrides, scenario)
+        server = GitHubFakeServer(seed=seed, scenario=scenario)
         servers.append(server)
         server.start()
         return server
