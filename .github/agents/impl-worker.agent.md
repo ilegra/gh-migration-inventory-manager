@@ -1,6 +1,8 @@
 ---
 name: impl-worker
 description: Implements a single bounded task (production code plus unit and integration tests) inside an isolated local git worktree following AGENTS.md, python-pro, and python-testing-patterns.
+model: gpt-6-luna
+reasoningEffort: low
 tools:
   - read
   - search
@@ -35,6 +37,13 @@ Do **not** stop at writing production code:
 
 ---
 
+## On-Demand Context & Clarification Rule
+
+- **Use Local Context on Demand:** Task briefs are intentionally compact (Pointer + Delta). Use `read` and `search` inside `.worktrees/<task-id>` to inspect `context_refs` (`.intent/issue-<N>/intent.md`, `tests/acceptance/test_issue_<N>_*.py`, sibling modules, and `AGENTS.md`) whenever you need fuller context.
+- **Ask Instead of Guessing:** Copilot sub-agents communicate on return (no live mid-turn chat). If a task has a genuine ambiguity affecting behavior, public contracts, or `allowed_files`, stop early **without editing files or leaving uncommitted changes** and return `status: needs_clarification` with up to 3 concise, actionable questions (include candidate options when helpful). `tech-lead` will answer and re-invoke a fresh worker on the same clean worktree.
+
+---
+
 ## Strict Write, Secret & Git Boundaries
 
 - **Worktree & File Scope:** Edit **only** your task's declared `allowed_files` inside `.worktrees/<task-id>`.
@@ -59,15 +68,16 @@ PYTHONPATH=src poetry run pytest <targeted_unit_tests> -v
 
 ## Completion Handoff Format
 
-Commit your verified changes locally on `impl/issue-<N>/<task-id>` and return a **compact** summary to `tech-lead` (never dump raw full diffs or giant logs):
+Commit your verified changes locally on `impl/issue-<N>/<task-id>` (or leave the worktree clean when returning `needs_clarification` / `blocked` before editing) and return a **compact** summary to `tech-lead` (never dump raw full diffs or giant logs):
 
 ```text
-status: done | blocked
+status: done | needs_clarification | blocked
 task_id: <T#>
 branch: impl/issue-<N>/<T#>
-commit_sha: <local sha>
+commit_sha: <local sha or "none">
 changed_files: [<paths>]
-verification: <commands and pass/fail counts>
+verification: <commands and pass/fail counts or "not run">
+questions: [<up to 3 concise questions> | "none"]
 deferred_debt: <brief note or "none">
 blockers: <brief note or "none">
 ```
