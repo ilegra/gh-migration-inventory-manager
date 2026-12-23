@@ -6,12 +6,13 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from fakes.github_server import GitHubFakeServer, ScenarioConfig
+from fakes.github_server import GitHubFakeFactory, GitHubFakeServer, ScenarioConfig
 
 
 def _request(
@@ -43,7 +44,7 @@ def _json(body: bytes) -> Any:
 
 class TestGitHubFakeServer:
     def test_given_seeded_resources_when_reading_all_routes_then_returns_scoped_github_data(
-        self, github_fake_factory: Callable[..., GitHubFakeServer]
+        self, github_fake_factory: GitHubFakeFactory
     ) -> None:
         server = github_fake_factory()
 
@@ -113,7 +114,7 @@ class TestGitHubFakeServer:
         )
 
     def test_given_page_size_when_listing_repositories_then_returns_stable_links_and_safe_observations(
-        self, github_fake_factory: Callable[..., GitHubFakeServer]
+        self, github_fake_factory: GitHubFakeFactory
     ) -> None:
         server = github_fake_factory()
         status, headers, first_page = _request(
@@ -155,7 +156,7 @@ class TestGitHubFakeServer:
         )
 
     def test_given_instance_status_overrides_when_requests_are_made_then_scenarios_remain_isolated(
-        self, github_fake_factory: Callable[..., GitHubFakeServer]
+        self, github_fake_factory: GitHubFakeFactory
     ) -> None:
         mutable_overrides = {"GET /orgs/{org}/repos": 401}
         scenario = ScenarioConfig(mutable_overrides)
@@ -191,7 +192,7 @@ class TestGitHubFakeServer:
             ScenarioConfig({"GET /orgs/{org}/repos": 99})
 
     def test_given_valid_writes_when_reading_resources_then_successful_changes_are_visible(
-        self, github_fake_factory: Callable[..., GitHubFakeServer]
+        self, github_fake_factory: GitHubFakeFactory
     ) -> None:
         server = github_fake_factory()
         status, _, created_body = _request(
@@ -244,7 +245,7 @@ class TestGitHubFakeServer:
         assert all(repo["name"] != "new-service" for repo in _json(team_repositories))
 
     def test_given_malformed_or_rejected_writes_when_submitted_then_state_is_unchanged(
-        self, github_fake_factory: Callable[..., GitHubFakeServer]
+        self, github_fake_factory: GitHubFakeFactory
     ) -> None:
         server = github_fake_factory(
             scenario=ScenarioConfig({"POST /orgs/{org}/repos": 403})
@@ -322,7 +323,7 @@ class TestGitHubFakeServer:
         assert _json(grants_after_failure) == _json(grants)
 
     def test_given_independent_servers_when_one_is_mutated_then_other_state_is_unchanged(
-        self, github_fake_factory: Callable[..., GitHubFakeServer]
+        self, github_fake_factory: GitHubFakeFactory
     ) -> None:
         seed_repositories = [
             {
@@ -337,7 +338,7 @@ class TestGitHubFakeServer:
             }
         ]
         first = github_fake_factory(
-            seed_overrides={
+            seed={
                 "repositories": seed_repositories,
                 "workflows": [],
                 "team_grants": [],
@@ -358,6 +359,53 @@ class TestGitHubFakeServer:
         }
         assert first_names == {"only-here"}
         assert second_names == {"payments-api", "web-portal"}
+
+    def test_given_cross_organization_repository_when_changing_team_grant_then_returns_not_found_without_changes(
+        self, github_fake_factory: GitHubFakeFactory
+    ) -> None:
+        seed_path = Path(__file__).resolve().parents[1] / "fakes" / "github_seed.json"
+        seed = json.loads(seed_path.read_text(encoding="utf-8"))
+        seed["repositories"].append(
+            {
+                "id": 9001,
+                "name": "external-service",
+                "full_name": "other-org/external-service",
+                "owner": "other-org",
+                "private": True,
+                "archived": False,
+                "default_branch": "main",
+                "html_url": "https://github.invalid/other-org/external-service",
+            }
+        )
+        server = github_fake_factory(seed=seed)
+
+        def all_team_grants() -> dict[str, Any]:
+            teams = _json(_request(server.base_url, "/orgs/sample-org/teams")[2])
+            return {
+                team["slug"]: _json(
+                    _request(
+                        server.base_url,
+                        f"/orgs/sample-org/teams/{team['slug']}/repos",
+                    )[2]
+                )
+                for team in teams
+            }
+
+        initial_grants = all_team_grants()
+        grant_path = "/orgs/sample-org/teams/platform/repos/other-org/external-service"
+        assert (
+            _request(
+                server.base_url,
+                grant_path,
+                method="PUT",
+                payload={"permission": "maintain"},
+            )[0]
+            == 404
+        )
+        assert all_team_grants() == initial_grants
+
+        assert _request(server.base_url, grant_path, method="DELETE")[0] == 404
+        assert all_team_grants() == initial_grants
 
     def test_given_thread_start_failure_when_server_restarts_then_socket_is_released(
         self, monkeypatch: pytest.MonkeyPatch
