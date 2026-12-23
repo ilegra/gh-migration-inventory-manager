@@ -4,11 +4,24 @@ on:
   workflow_dispatch:
     inputs:
       issue_number:
-        description: "Parent GitHub issue number whose acceptance spec has merged"
+        description: "Parent GitHub issue number"
         required: true
         type: string
+      phase:
+        description: "Sub-issue phase to provision: 'arch' (Phase A) or 'impl' (Phase B)"
+        required: false
+        default: "arch"
+        type: choice
+        options:
+          - arch
+          - impl
+      arch_sub_issue_number:
+        description: "Closed approved Architecture Sub-Issue number (optional for phase=impl)"
+        required: false
+        default: ""
+        type: string
       reassign:
-        description: "Re-assign tech-lead if an open Implementation Sub-Issue already exists"
+        description: "Re-assign tech-lead if an open target sub-issue already exists"
         required: false
         default: false
         type: boolean
@@ -19,12 +32,12 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: impl-setup-${{ inputs.issue_number }}
+  group: impl-setup-${{ inputs.issue_number }}-${{ inputs.phase || 'arch' }}
   cancel-in-progress: false
 
 jobs:
   setup-implementation:
-    name: Provision Implementation Sub-Issue & Assign Tech Lead
+    name: Provision Sub-Issue & Assign Tech Lead
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout repository
@@ -39,12 +52,18 @@ jobs:
           app-id: ${{ vars.GH_APP_ID }}
           private-key: ${{ secrets.SYNC_BOT_PRIVATE_KEY }}
 
-      - name: Create Implementation Sub-Issue & Assign Tech Lead Agent
+      - name: Create Sub-Issue & Assign Tech Lead Agent
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
           COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
+          PHASE: ${{ inputs.phase || 'arch' }}
+          ARCH_SUB_ISSUE_NUMBER: ${{ inputs.arch_sub_issue_number || '' }}
+          TECH_LEAD_ARCH_MODEL: ${{ vars.TECH_LEAD_ARCH_MODEL || '' }}
+          TECH_LEAD_ARCH_EFFORT: ${{ vars.TECH_LEAD_ARCH_EFFORT || '' }}
+          TECH_LEAD_IMPL_MODEL: ${{ vars.TECH_LEAD_IMPL_MODEL || '' }}
+          TECH_LEAD_IMPL_EFFORT: ${{ vars.TECH_LEAD_IMPL_EFFORT || '' }}
           REASSIGN: ${{ inputs.reassign }}
         run: |
           set -euo pipefail
