@@ -26,6 +26,7 @@ Your job is to deliver the **complete vertical slice** for your task — clean, 
    - `.agents/skills/python-testing-patterns/SKILL.md` — `pytest` fixtures, `unittest.mock` / `Protocol` stubs, `mypy --strict` typing in tests, and BDD naming.
 2. **Authoritative Contract:** Follow `AGENTS.md` (especially §2 Pure Data Classes, §3 Minimal Comments, §4 Testing Principles, and §5 Logging Standards).
 3. **Official Docs, APIs, Languages & Frameworks (`context7` MCP Preferred):** Mirrors `acceptance-tester` — whenever querying external APIs, programming language syntax, or frameworks/libraries (e.g., `pytest`, `ruff`, `mypy`, `urllib3`), use the `context7` MCP server (`resolve-library-id` followed by `query-docs`) in preference over public internet docs or guessing from memory.
+4. **Implementing classes, modules, and functions:** `.agents/skills/software-design-philosophy/SKILL.md` — Follow software design principles, including SOLID, separation of concerns, dependency inversion, and maintainable architecture patterns.
 
 ---
 
