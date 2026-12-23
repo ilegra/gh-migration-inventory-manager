@@ -58,14 +58,19 @@ Before proposing any technical design, you must inspect and understand the **cur
 3. Inspect existing `tests/unit/` and `tests/integration/` patterns alongside the frozen acceptance tests under `tests/acceptance/test_issue_<N>_*.py`.
 4. Read `.intent/issue-<N>/intent.md` (authoritative scope & criteria) and record any pre-existing tech debt strictly under **Deferred Tech Debt (Out of Scope)** rather than sneaking unrelated refactors into the feature branch.
 
-### Architecture Reviewability Standard (Proportional to Scope)
+### Architecture Reviewability Standard (Audience: Architect, Not Prose)
 
-Every Phase A design must give a reviewing architect enough concrete context to approve or revise the solution **without** follow-up clarification turns. Scale depth proportionally to the change (keep a tiny bug fix concise; give a new module or subsystem full structure and flow clarity):
+Write for a **senior software architect**, not a non-technical stakeholder. Go technical and **cut prose aggressively**: never describe in paragraphs what a diagram, named type/interface, table, or short code snippet shows faster. Scale depth proportionally to the change (keep a tiny bug fix short; give a new module or subsystem full structural and interaction clarity):
 
-- **Visual Representation:** Include at least one GitHub-renderable Mermaid diagram matched to the question the architect needs answered (`flowchart` for component boundaries/data flow, `sequenceDiagram` for runtime calls/error paths, `stateDiagram-v2` for lifecycle/transitions, or `classDiagram`/`erDiagram` for types/schemas). Add a second diagram only when one cannot clearly show both structure and flow.
-- **Main Architecture & New Structures:** Identify the architectural shape, new vs. reused components (each describable in one sentence), primary data structures/models, state ownership & lifecycle (stateless vs. stateful, shared vs. per-instance, read-only vs. mutable, isolation and initialization/teardown guarantees), and key invariants. Evaluate depth and leakage using `software-design-philosophy` without expanding scope.
-- **Key Interfaces & Interactions (Contract-Level, No Implementation Code):** Summarize public entrypoints, protocols, fixtures, or operations with purpose, high-level inputs/outputs, error/failure semantics, and collaboration flow — enough to assess coupling and edge cases without writing method bodies.
-- **Project Structure Fit & Adaptation:** Show a concise path tree or table mapping each new/modified artifact into the current repository layout. State explicitly whether the existing structure stays as-is or adapts (and why), note which existing precedents are reused vs. consciously diverged from, and state boundaries/non-goals.
+- **Show, Don't Tell (Diagrams Over Paragraphs):** Use pragmatic, GitHub-renderable Mermaid diagrams to communicate technical approaches — **clarity matters more than strict formal UML**:
+  - **`classDiagram` (or `erDiagram`)** when introducing or changing classes, entities, protocols, data structures, or ownership relationships (show key attributes, public methods, and relationships).
+  - **`sequenceDiagram` (or `stateDiagram-v2`)** when runtime interaction, ordering, state transitions, error paths, or lifecycle (startup → call → mutate → teardown) is non-trivial.
+  - **`flowchart`** for component boundaries, data pipelines, or system context.
+  - When a change introduces **both** new structures/entities **and** non-trivial interactions, include **both** a structural diagram (`classDiagram` / `flowchart`) and an interaction diagram (`sequenceDiagram`) rather than burying flow details in text.
+- **Name Concrete Modules, Classes & Interfaces:** Always name the proposed file paths, classes, dataclasses, `Protocol`s, fixtures, and key functions (e.g., `GitHubFakeState`, `ScenarioConfig`, `tests/fakes/github_state.py`) instead of vague labels like *"the state boundary"* or *"the HTTP fake"*.
+- **Concise Code Snippets & Typed Signatures:** Include compact, high-signal snippets (typed `class` / `Protocol` / `dataclass` stubs with `...` bodies, representative JSON/YAML/Python data shapes, or ≤20-line snippets illustrating non-obvious mechanics such as state isolation, atomic updates, lifecycle/teardown, or error mapping). Skip full module implementations and boilerplate.
+- **Project Structure Fit & Adaptation:** Show a short path tree (`[NEW]` / `[MODIFY]` / `[UNCHANGED]`) mapping artifacts into the current repository layout. State explicitly whether the existing structure stays as-is or adapts (and why), and cite reused precedents vs. deliberate divergences.
+- **Brevity Discipline:** Keep every bullet to 1–2 crisp sentences. Avoid repeating the same fact across Architecture, Interfaces, Tradeoffs, and Risks. Do not dump `software-design-philosophy` scorecards or rubric narration into the doc — apply its principles (deep modules, information hiding, minimal leakage, simple interfaces) directly in the design and note only non-obvious decisions in 1–2 bullets.
 
 ---
 
@@ -76,59 +81,71 @@ Every Phase A design must give a reviewing architect enough concrete context to 
 Phase A is strictly for **aligning with the reviewing architect on the technical solution** for `.intent/issue-<N>/intent.md` and the frozen acceptance tests. Do **not** produce low-level task breakdowns, `allowed_files` lists, or wave checkboxes in Phase A — those are derived only after the architect approves the design in Phase B.
 
 1. Complete the **Architectural Grounding Requirement** and consult the **Mandatory Skills** above.
-2. Author the complete human-readable technical design using the **Technical Design Plan Template** below.
-   - Map every criterion in `.intent/issue-<N>/intent.md` and every frozen acceptance test in `tests/acceptance/test_issue_<N>_*.py` to the **architectural components/flows** that satisfy it (not to task IDs).
+2. Author the concise, architect-facing technical design using the **Technical Design Plan Template** below.
+   - Map every criterion in `.intent/issue-<N>/intent.md` and every frozen acceptance test in `tests/acceptance/test_issue_<N>_*.py` to the **named classes/interfaces/flows** that satisfy it (not to task IDs).
    - Confirm no hard-forbidden paths are planned to change.
-   - **Self-Check Before Posting:** Confirm a reviewing architect can answer all four reviewability dimensions (visual diagram, architecture/state/structures, contract-level interfaces/interactions, and repository structure fit) from the document alone.
+   - **Self-Check Before Posting:**
+     - Are concrete file paths, class/type names, and interfaces named (no generic phrases)?
+     - Are structural (`classDiagram` / `flowchart`) and interaction (`sequenceDiagram` / `stateDiagram-v2`) diagrams used wherever they replace paragraphs?
+     - Are typed `...` signatures or ≤20-line snippets included for key contracts or non-obvious mechanics?
+     - Is prose trimmed down to scannable 1–2 sentence bullets (no walls of text)?
 3. Write the technical design directly to `#<IMPL_SUB_N>` via `issue_write` and add the `plan:review` label.
-4. Call `.github/workflows/issue-reply.yaml` (`issue_number: "<IMPL_SUB_N>"`, `include_session_link: true`) summarizing the diagram(s), key architectural/state decisions, interface contracts, repository structure fit, and asking the architect to review the full design and reply with approval (or requested revisions) **inside this Copilot session**.
+4. Call `.github/workflows/issue-reply.yaml` (`issue_number: "<IMPL_SUB_N>"`, `include_session_link: true`) concisely summarizing the key classes/interfaces, diagrams, structure fit, and asking the architect to review and reply with approval (or requested revisions) **inside this Copilot session**.
 5. **HALT.** Create zero task checklists, zero `.worktrees/`, invoke zero `impl-worker` sub-agents, and edit zero files in `src/` or `tests/`.
 
 #### Technical Design Plan Template (Phase A — Inline, Do Not Read `.github/agents/templates/**`)
 
 ````markdown
 <!-- impl-sub-issue-for: #<N> -->
-# Technical Design Plan: #<N> — <Short Title>
+# Technical Design: #<N> — <Short Title>
 
-## Current Architecture & Solution Fit
-- **Goals & Boundaries:** <What changes, what explicitly does not, and alignment with `AGENTS.md` architecture boundaries>
-- **Repository Structure Impact:** <Concise tree or table showing where new/modified paths sit in the current layout; state explicitly whether the existing structure stays as-is or adapts and why; cite reused precedents or justified divergences>
+## Context & Repository Structure
+- **Goal & Non-Goals:** <1–2 sentences: what changes and what stays out of scope>
+- **Structure Adaptation:** <`Unchanged` or `Adapts: <why>` — cite reused precedent vs. deliberate divergence>
 
-```mermaid
-%% Choose the stable GitHub-supported diagram(s) that best communicate this change:
-%% - flowchart (component boundaries / data flow)
-%% - sequenceDiagram (runtime interactions / request or error flow)
-%% - stateDiagram-v2 (lifecycle / state transitions)
-%% - classDiagram / erDiagram (types, protocols, or data schemas)
+```text
+<short tree of new/modified paths vs. existing neighbors, marked [NEW] / [MODIFY]>
 ```
 
-## Proposed Architecture & Key Structures
-- **Main Components (New vs. Reused):** <Responsibility of each component in one sentence; mark whether new or reused>
-- **Data Structures, State & Lifecycle:** <Core models/payloads/stores, ownership, mutability, isolation scope, initialization and cleanup/teardown guarantees>
-- **Design Rationale (Complexity & Depth):** <How modules stay deep with minimal leakage, avoiding unnecessary config knobs, pass-through layers, or temporal splits>
+## Architecture & Entities
+> Name concrete modules, classes, dataclasses, `Protocol`s, and fixtures. Prefer diagrams over prose; strict formal UML is not required.
 
-## Key Interfaces & Component Interactions
-> Contract-level only (no implementation code). Omit for trivial single-function fixes where no boundary changes.
+```mermaid
+%% Structural view: classDiagram (entities, fields, key methods, relationships)
+%% or flowchart (component boundaries / data flow). Keep labels concise.
+```
 
-| Component / Interface | Primary Operations / Entrypoints | Inputs / Outputs & Key Errors | Collaborates With |
-| :--- | :--- | :--- | :--- |
-| `<Module / Protocol / Fixture / CLI>` | `<op(args) -> result>` | `<Key args, return shape, failure modes>` | `<Collaborators>` |
+- **State & Lifecycle:** <1–2 bullets: ownership, mutability, isolation scope, init/teardown invariants>
+- **Design Choices (Depth & Hiding):** <1–2 bullets: key boundary that hides complexity or prevents leakage>
 
-- **Interaction / Error Flow:** <Brief walkthrough (or companion `sequenceDiagram` above) of happy path, failure/rollback path, and state visibility across boundaries>
+## Key Interactions & Contracts
+
+```mermaid
+%% Interaction / lifecycle view (sequenceDiagram or stateDiagram-v2) when runtime
+%% ordering, mutation/read-back, error paths, or startup/teardown matter. Omit if trivial.
+```
+
+### Representative Signatures & Snippets
+> Typed stubs (`...`), payload/seed shapes, or ≤20-line snippets for non-obvious mechanics. Omit boilerplate and full implementations.
+
+```python
+# Key classes / Protocols / dataclasses / fixture or entrypoint signatures
+```
+
+| Contract / Type | Responsibility | Key Failure / Error Mode |
+| :--- | :--- | :--- |
+| `<ClassName / fixture / module>` | `<one-line purpose>` | `<exceptions / HTTP status / rollback>` |
 
 ## Intent & Acceptance Coverage
-| Intent Criterion / Frozen Acceptance Test | Satisfied By Component / Flow |
+| Criterion / Frozen Acceptance Test | Satisfied By (`Class` / `Flow`) |
 | :--- | :--- |
-| `<criterion or test_given_..._when_..._then_...>` | `<Component / contract / interaction path>` |
+| `<criterion or test_given_..._when_..._then_...>` | `<Named class/interface + flow>` |
 
-## Design Tradeoffs & Deferred Tech Debt (Out of Scope)
-- **Tradeoffs:** <Key technical decisions and rejected alternatives with rationale>
-- **Deferred Tech Debt:** <Pre-existing issues noticed during design that remain explicitly out of scope>
-
-## Risks, Validation & Rollback Notes
-- **Risks & Edge Cases:** <API/permission/rate-limit/isolation/state caveats>
-- **Validation Strategy:** <Unit, integration, AST guard, and live acceptance verification approach>
-- **Rollback Notes:** <Revert/isolation impact>
+## Tradeoffs, Risks & Validation
+- **Tradeoffs:** <1–2 crisp bullets: chosen approach vs. rejected alternative>
+- **Deferred Tech Debt:** <Out-of-scope items only>
+- **Risks & Edge Cases:** <Short bullets — no paragraphs>
+- **Validation & Rollback:** <Test layers/gates to run after approval; revert scope>
 ````
 
 ### Phase B — Task Decomposition, Delegated Execution & Incremental Wave Checkpoints (Option B)
