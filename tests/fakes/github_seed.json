@@ -1,0 +1,72 @@
+{
+  "repositories": [
+    {
+      "id": 1001,
+      "name": "payments-api",
+      "full_name": "sample-org/payments-api",
+      "owner": "sample-org",
+      "private": true,
+      "archived": false,
+      "default_branch": "main",
+      "html_url": "https://github.invalid/sample-org/payments-api"
+    },
+    {
+      "id": 1002,
+      "name": "web-portal",
+      "full_name": "sample-org/web-portal",
+      "owner": "sample-org",
+      "private": false,
+      "archived": false,
+      "default_branch": "main",
+      "html_url": "https://github.invalid/sample-org/web-portal"
+    }
+  ],
+  "workflows": [
+    {
+      "id": 2001,
+      "repository": "sample-org/payments-api",
+      "name": "Build and test",
+      "path": ".github/workflows/build.yml",
+      "state": "active"
+    },
+    {
+      "id": 2002,
+      "repository": "sample-org/web-portal",
+      "name": "Deploy",
+      "path": ".github/workflows/deploy.yml",
+      "state": "active"
+    }
+  ],
+  "team_grants": [
+    {
+      "id": 3001,
+      "team": "platform",
+      "repository": "sample-org/payments-api",
+      "permission": "maintain"
+    },
+    {
+      "id": 3002,
+      "team": "frontend",
+      "repository": "sample-org/web-portal",
+      "permission": "write"
+    }
+  ],
+  "rulesets": [
+    {
+      "id": 4001,
+      "repository": "sample-org/payments-api",
+      "name": "Protect main",
+      "target": "branch",
+      "enforcement": "active",
+      "rules": [{"type": "pull_request", "required_approving_review_count": 1}]
+    }
+  ],
+  "collaborators": [
+    {
+      "id": 5001,
+      "repository": "sample-org/payments-api",
+      "login": "synthetic-maintainer",
+      "permission": "admin"
+    }
+  ]
+}
