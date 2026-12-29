@@ -113,7 +113,7 @@ You have two flexible options to set up the spreadsheet:
 1. Create a blank Google Spreadsheet (or use an existing team spreadsheet).
 2. Share the spreadsheet with your GCP Service Account email and grant the **Editor** role.
 3. Simply execute any scraper command with `--spreadsheet-id <ID>`. The tool will automatically create missing worksheets (`Inventario`, `Workflows`, `Topology`, or `Policies`) and initialize the exact header columns if they do not exist.
-4. **Transparent Header Upgrades**: If your spreadsheet was created with earlier schema versions (e.g., 12-column `Workflows` or 7-column `Topology`/`Policies`), the engine automatically detects missing headers and upgrades row 1 in-place (adding `Projeto` and `Repositório`) without altering or overwriting your existing migration records.
+4. **Transparent Header Upgrades**: If your spreadsheet was created with earlier schema versions (e.g., 8-column `Inventario`, 12-column `Workflows`, or 7-column `Topology`/`Policies`), the engine automatically detects missing headers and upgrades row 1 in-place (adding `Branch Padrão` to `Inventario`, or `Projeto` and `Repositório` to the relational tabs) without altering or overwriting your existing migration records.
 5. **Rate-Limit Resilience**: The Google Sheets client is hardened with exponential backoff and jitter, gracefully handling HTTP `429` (Quota / Rate Limit Exceeded) and `5xx` transient server errors during high-volume synchronizations.
 
 ---
@@ -122,8 +122,8 @@ You have two flexible options to set up the spreadsheet:
 
 The spreadsheet serves as the single source of truth across four structured relational tabs:
 
-### 1. `Inventario` (Repositories & Stacks — 8 Columns)
-Populated by `scrape svn` and `scrape bitbucket`:
+### 1. `Inventario` (Repositories & Stacks — 9 Columns)
+Populated by `scrape svn`, `scrape bitbucket`, and `scrape bitbucket-cloud`:
 - `Projeto`: Project or workspace grouping key.
 - `Nome do Repositório`: Repository slug or component identifier.
 - `Tecnologia`: Detected technology stack (e.g., `Java`, `Python`, `TypeScript`, `C#`, `Terraform`, `Bash`).
@@ -132,6 +132,7 @@ Populated by `scrape svn` and `scrape bitbucket`:
 - `Data de Desativação (Origem)`: Date when the legacy origin repository was deactivated.
 - `Status da Migração`: Current lifecycle state (`Aguardando Migração`, `Migrando (Ativos em Ambas)`, `Migrados (Somente GitHub)`, `Ignorado`).
 - `Mês de Migração`: Cohort month string (e.g., `Novembro/2026`).
+- `Branch Padrão`: Default branch name of the source repository (e.g., `main`, `master`, `develop`, `trunk`; blank when unavailable or for empty repositories).
 
 ### 2. `Workflows` (CI/CD Pipelines — 14 Columns)
 Populated by `scrape jenkins`:

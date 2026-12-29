@@ -1019,3 +1019,134 @@ def test_given_concurrent_threads_when_reading_cached_spreadsheet_then_only_one_
 
     assert results == [f"repo-{i}" for i in range(10)]
     assert mock_values.get.call_count == 1
+
+
+def test_given_inventory_record_with_default_branch_when_adding_and_finding_then_persists_column_i(
+    mock_spreadsheet: Spreadsheet, mock_sheets_service: MagicMock
+) -> None:
+    """Verify Inventario writes default_branch to column I and supports find_by lookup."""
+    mock_append = (
+        mock_sheets_service.spreadsheets.return_value.values.return_value.append
+    )
+    mock_append.return_value.execute.return_value = {
+        "updates": {"updatedRange": "Inventario!A2:I2"}
+    }
+
+    record = InventoryRecord(
+        name="payments-api",
+        project="FIN",
+        stack="Python",
+        default_branch="main",
+    )
+    row = RowConverter.from_inventory_record(record)
+    added = mock_spreadsheet.add(row)
+
+    assert len(added.values) == 9
+    assert added.values[8] == "main"
+    assert added.data["default_branch"] == "main"
+    assert mock_append.call_args.kwargs["range"] == "Inventario!A:I"
+
+    mock_get = mock_sheets_service.spreadsheets.return_value.values.return_value.get
+    mock_get.return_value.execute.return_value = {
+        "values": [
+            [
+                "FIN",
+                "payments-api",
+                "Python",
+                "",
+                "",
+                "",
+                "Aguardando Migração",
+                "",
+                "main",
+            ],
+            [
+                "FIN",
+                "empty-repo",
+                "",
+                "",
+                "",
+                "",
+                "Aguardando Migração",
+                "",
+                "",
+            ],
+        ]
+    }
+
+    by_en = mock_spreadsheet.find_by("default_branch", "main")
+    by_pt = mock_spreadsheet.find_by("Branch Padrão", "main")
+    assert len(by_en) == 1
+    assert by_en[0].data["name"] == "payments-api"
+    assert by_en[0].data["default_branch"] == "main"
+    assert len(by_pt) == 1
+    assert by_pt[0].data["name"] == "payments-api"
+
+
+def test_given_inventory_record_without_default_branch_when_serializing_then_column_i_is_blank(
+    mock_spreadsheet: Spreadsheet, mock_sheets_service: MagicMock
+) -> None:
+    """Verify indeterminate default_branch writes an empty string in column I."""
+    mock_append = (
+        mock_sheets_service.spreadsheets.return_value.values.return_value.append
+    )
+    mock_append.return_value.execute.return_value = {
+        "updates": {"updatedRange": "Inventario!A2:I2"}
+    }
+
+    record = InventoryRecord(name="empty-repo", project="CORE")
+    added = mock_spreadsheet.add(RowConverter.from_inventory_record(record))
+
+    assert len(added.values) == 9
+    assert added.values[8] == ""
+
+
+def test_given_legacy_8_column_inventario_rows_when_reading_then_default_branch_is_blank(
+    mock_spreadsheet: Spreadsheet, mock_sheets_service: MagicMock
+) -> None:
+    """Verify legacy 8-column Inventario rows deserialize with default_branch=''."""
+    mock_get = mock_sheets_service.spreadsheets.return_value.values.return_value.get
+    mock_get.return_value.execute.return_value = {
+        "values": [
+            [
+                "core",
+                "legacy-repo",
+                "Java",
+                "10/10/2026",
+                "",
+                "",
+                "Aguardando Migração",
+                "",
+            ]
+        ]
+    }
+
+    rows = mock_spreadsheet.get_all_rows()
+    assert len(rows) == 1
+    record = RowConverter.to_inventory_record(rows[0])
+    assert record.name == "legacy-repo"
+    assert record.default_branch == ""
+
+
+def test_given_legacy_8_column_inventario_headers_when_ensuring_sheet_then_upgrades_to_9_columns(
+    mock_spreadsheet: Spreadsheet, mock_sheets_service: MagicMock
+) -> None:
+    """Verify ensure_sheet upgrades an 8-column Inventario header row to include Branch Padrão."""
+    from gh_migration_inventory_manager.google import INVENTORY_HEADERS
+
+    mock_sheets_service.spreadsheets.return_value.get.return_value.execute.return_value = {
+        "sheets": [{"properties": {"title": "Inventario"}}]
+    }
+    mock_values = mock_sheets_service.spreadsheets.return_value.values.return_value
+    mock_values.get.return_value.execute.return_value = {
+        "values": [INVENTORY_HEADERS[:8]]
+    }
+    mock_values.update.return_value.execute.return_value = {}
+
+    mock_spreadsheet.ensure_sheet("Inventario")
+
+    mock_values.update.assert_called_once()
+    call_kwargs = mock_values.update.call_args.kwargs
+    assert call_kwargs["range"] == "Inventario!A1:I1"
+    assert call_kwargs["body"] == {"values": [INVENTORY_HEADERS]}
+    assert INVENTORY_HEADERS[8] == "Branch Padrão"

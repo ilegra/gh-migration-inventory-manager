@@ -64,6 +64,7 @@ _HEADERS = [
     "Data de Desativação (Origem)",
     "Status da Migração",
     "Mês de Migração",
+    "Branch Padrão",
 ]
 HEADERS = _HEADERS
 INVENTORY_HEADERS = _HEADERS
@@ -92,6 +93,10 @@ _COLUMN_ALIAS_MAP: dict[str, int] = {
     "migration_month": 7,
     "mês de migração": 7,
     "month": 7,
+    "default_branch": 8,
+    "branch padrão": 8,
+    "branch padrao": 8,
+    "branch": 8,
 }
 
 
@@ -579,6 +584,7 @@ class RowConverter:
             ),
             origin_deactivation=_parse_date(row.data.get("origin_deactivation")),
             migration_status=status,
+            default_branch=str(row.data.get("default_branch", "") or "").strip(),
         )
 
     @staticmethod
@@ -595,6 +601,7 @@ class RowConverter:
             "origin_deactivation": record.origin_deactivation,
             "migration_status": record.migration_status,
             "migration_month": record.migration_month,
+            "default_branch": record.default_branch,
         }
         return Row(row_index=row_index, data=data)
 
@@ -727,7 +734,7 @@ class Spreadsheet:
             return "N"
         if clean in _TOPOLOGY_SHEET_NAMES or clean in _POLICIES_SHEET_NAMES:
             return "I"
-        return "H"
+        return "I"
 
     def _is_workflow_sheet(self) -> bool:
         return (self.sheet_name or "").strip().lower() in _WORKFLOW_SHEET_NAMES
@@ -1071,6 +1078,7 @@ class Spreadsheet:
         month_str = str(row.data.get("migration_month", ""))
         if not month_str and gh_mig and isinstance(gh_mig, datetime):
             month_str = format_migration_month(gh_mig)
+        default_branch = str(row.data.get("default_branch", "") or "").strip()
 
         return [
             project,
@@ -1081,6 +1089,7 @@ class Spreadsheet:
             origin_deact_str,
             status_str,
             month_str,
+            default_branch,
         ]
 
     def _from_sheet_row(self, values: list[str], row_index: int | None = None) -> Row:
@@ -1167,6 +1176,7 @@ class Spreadsheet:
             "origin_deactivation": _parse_date(padded[5]),
             "migration_status": _from_sheet_label(padded[6]),
             "migration_month": padded[7],
+            "default_branch": padded[8].strip(),
         }
         return Row(row_index=row_index, data=data, values=values)
 
