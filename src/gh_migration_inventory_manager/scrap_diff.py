@@ -173,6 +173,12 @@ class RepositoryDiffer:
                     target_last_commit = incoming.last_commit
                     changed = True
 
+                target_default_branch = existing_rec.default_branch
+                incoming_branch = (incoming.default_branch or "").strip()
+                if incoming_branch and existing_rec.default_branch != incoming_branch:
+                    target_default_branch = incoming_branch
+                    changed = True
+
                 if changed:
                     updated_record = InventoryRecord(
                         name=existing_rec.name,
@@ -182,6 +188,7 @@ class RepositoryDiffer:
                         gh_migratation=existing_rec.gh_migratation,
                         origin_deactivation=existing_rec.origin_deactivation,
                         migration_status=existing_rec.migration_status,
+                        default_branch=target_default_branch,
                     )
                     diff.to_update.append(
                         RecordUpdate(record=updated_record, row_index=row_idx)
@@ -200,6 +207,7 @@ class RepositoryDiffer:
                     stack=incoming.stack or "",
                     last_commit=incoming.last_commit,
                     migration_status=valid_status,
+                    default_branch=(incoming.default_branch or "").strip(),
                 )
                 self._apply_status_timestamps(new_record, valid_status)
                 diff.to_add.append(new_record)

@@ -156,3 +156,48 @@ def test_given_multiple_converter_instances_when_converting_then_each_instance_w
 
     assert record1.name == "repo-a"
     assert record2.name == "repo-b"
+
+
+def test_given_repository_with_default_branch_when_converting_then_maps_trimmed_default_branch(
+    converter: RepositoryConverter,
+) -> None:
+    """Verify default_branch is copied and trimmed onto InventoryRecord."""
+    repo = Repository(
+        name="payments-api",
+        project="FIN",
+        default_branch="  develop  ",
+        stacks=[Stack.PYTHON],
+    )
+
+    record = converter.to_inventory_record(repo)
+
+    assert record.name == "payments-api"
+    assert record.project == "FIN"
+    assert record.default_branch == "develop"
+
+
+@pytest.mark.parametrize("raw_branch", [None, "", "   "])
+def test_given_repository_without_default_branch_when_converting_then_default_branch_is_blank(
+    converter: RepositoryConverter, raw_branch: str | None
+) -> None:
+    """Verify missing or blank default_branch converts to empty string without fallback."""
+    repo = Repository(name="empty-repo", project="CORE", default_branch=raw_branch)
+
+    record = converter.to_inventory_record(repo)
+
+    assert record.default_branch == ""
+
+
+def test_given_duck_typed_repository_without_default_branch_attr_when_converting_then_default_branch_is_blank(
+    converter: RepositoryConverter,
+) -> None:
+    """Verify duck-typed repositories lacking default_branch attribute default to blank."""
+
+    class MinimalRepo:
+        name = "minimal-app"
+        project = "CORE"
+
+    record = converter.to_inventory_record(MinimalRepo())
+
+    assert record.name == "minimal-app"
+    assert record.default_branch == ""

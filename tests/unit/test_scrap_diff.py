@@ -247,6 +247,100 @@ def test_given_record_with_empty_name_when_computing_repository_diff_then_raises
         differ.compute_diff([], [InventoryRecord(name="   ")])
 
 
+def test_given_new_repositories_with_and_without_default_branch_when_computing_diff_then_preserves_branch_and_blank() -> (
+    None
+):
+    differ = RepositoryDiffer()
+    incoming = [
+        InventoryRecord(name="app-main", project="core", default_branch="main"),
+        InventoryRecord(name="app-empty", project="core", default_branch=""),
+    ]
+
+    diff = differ.compute_diff([], incoming)
+
+    assert len(diff.to_add) == 2
+    assert diff.to_add[0].default_branch == "main"
+    assert diff.to_add[1].default_branch == ""
+
+
+def test_given_existing_repository_when_default_branch_changes_or_backfills_then_updates_and_preserves_migration_state() -> (
+    None
+):
+    differ = RepositoryDiffer()
+    mig_date = datetime(2026, 4, 1, tzinfo=UTC)
+    deact_date = datetime(2026, 4, 10, tzinfo=UTC)
+
+    existing_rows = [
+        Row(
+            row_index=2,
+            data={
+                "name": "legacy-repo",
+                "project": "core",
+                "stack": "Python",
+                "migration_status": MigrationStatus.MIGRATED,
+                "gh_migratation": mig_date,
+                "origin_deactivation": deact_date,
+                "default_branch": "",
+            },
+        ),
+        Row(
+            row_index=3,
+            data={
+                "name": "renamed-branch-repo",
+                "project": "core",
+                "stack": "Java",
+                "migration_status": MigrationStatus.ACTIVE_IN_BOTH,
+                "gh_migratation": mig_date,
+                "default_branch": "master",
+            },
+        ),
+        Row(
+            row_index=4,
+            data={
+                "name": "stable-repo",
+                "project": "core",
+                "stack": "Go",
+                "default_branch": "main",
+            },
+        ),
+    ]
+
+    incoming = [
+        InventoryRecord(
+            name="legacy-repo", project="core", stack="Python", default_branch="main"
+        ),
+        InventoryRecord(
+            name="renamed-branch-repo",
+            project="core",
+            stack="Java",
+            default_branch="main",
+        ),
+        # Empty incoming default_branch must NOT wipe existing default_branch
+        InventoryRecord(
+            name="stable-repo", project="core", stack="Go", default_branch=""
+        ),
+    ]
+
+    diff = differ.compute_diff(existing_rows, incoming)
+
+    assert len(diff.to_update) == 2
+    by_name = {u.record.name: u for u in diff.to_update}
+    assert by_name["legacy-repo"].record.default_branch == "main"
+    assert by_name["legacy-repo"].record.migration_status == MigrationStatus.MIGRATED
+    assert by_name["legacy-repo"].record.gh_migratation == mig_date
+    assert by_name["legacy-repo"].record.origin_deactivation == deact_date
+
+    assert by_name["renamed-branch-repo"].record.default_branch == "main"
+    assert (
+        by_name["renamed-branch-repo"].record.migration_status
+        == MigrationStatus.ACTIVE_IN_BOTH
+    )
+
+    assert len(diff.unchanged) == 1
+    assert diff.unchanged[0].name == "stable-repo"
+    assert diff.unchanged[0].default_branch == "main"
+
+
 # ============================================================================
 # PipelineDiffer Tests
 # ============================================================================

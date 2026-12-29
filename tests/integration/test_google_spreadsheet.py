@@ -40,16 +40,18 @@ def test_given_spreadsheet_template_when_ensuring_all_tabs_then_all_tabs_and_col
     """Validate that all 4 tabs exist and possess all relational schema columns using Google API."""
     service = live_spreadsheet._service
 
-    # 1. Tab: Inventario (8 columns, A:H)
+    # 1. Tab: Inventario (9 columns, A:I)
     res_inv = live_spreadsheet._execute(
         service.spreadsheets()
         .values()
-        .get(spreadsheetId=live_spreadsheet.id, range="Inventario!A1:H1")
+        .get(spreadsheetId=live_spreadsheet.id, range="Inventario!A1:I1")
     )
     inv_headers = res_inv.get("values", [[]])[0]
-    assert len(inv_headers) >= 8
+    assert len(inv_headers) == 9
+    assert inv_headers == INVENTORY_HEADERS
     assert inv_headers[0] == INVENTORY_HEADERS[0]  # Projeto
     assert inv_headers[1] == INVENTORY_HEADERS[1]  # Nome do Repositório
+    assert inv_headers[8] == "Branch Padrão"
 
     # 2. Tab: Workflows (14 columns, A:N)
     res_wf = live_spreadsheet._execute(
@@ -105,29 +107,34 @@ def test_given_inventario_tab_when_writing_record_then_google_api_verifies_cells
     created_row_index: int | None = None
 
     try:
-        record = inventory.update_progress(
-            canary_id, MigrationStatus.ACTIVE_IN_BOTH, project=canary_proj
+        record = inventory.register_repository(
+            canary_id,
+            project=canary_proj,
+            default_branch="main",
+            initial_status=MigrationStatus.ACTIVE_IN_BOTH,
         )
         assert record.name == canary_id
         assert record.project == canary_proj
+        assert record.default_branch == "main"
 
         found_rows = inv_sheet.find_by("name", canary_id)
         assert len(found_rows) == 1
         created_row_index = found_rows[0].row_index
 
-        # Direct Google API assertion on physical cells
+        # Direct Google API assertion on physical cells A through I
         res = live_spreadsheet._execute(
             service.spreadsheets()
             .values()
             .get(
                 spreadsheetId=live_spreadsheet.id,
-                range=f"Inventario!A{created_row_index}:H{created_row_index}",
+                range=f"Inventario!A{created_row_index}:I{created_row_index}",
             )
         )
         row_cells = res.get("values", [[]])[0]
-        assert len(row_cells) >= 2
+        assert len(row_cells) == 9
         assert row_cells[0] == canary_proj
         assert row_cells[1] == canary_id
+        assert row_cells[8] == "main"
     finally:
         if created_row_index is not None:
             inv_sheet.clear_row(created_row_index)
@@ -417,7 +424,7 @@ def test_given_all_tabs_when_querying_get_all_rows_then_data_matches_direct_goog
     service = live_spreadsheet._service
 
     for tab_name, col_end in [
-        ("Inventario", "H"),
+        ("Inventario", "I"),
         ("Workflows", "N"),
         ("Topology", "I"),
         ("Policies", "I"),
