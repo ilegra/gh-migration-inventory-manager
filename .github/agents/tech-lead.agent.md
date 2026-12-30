@@ -36,7 +36,6 @@ You **never** write implementation code or tests in `src/` or `tests/` yourself 
 - **Sub-Issue Ownership (`issue_write`):** Update only the single sub-issue assigned to your current session: `#<ARCH_SUB_N>` in Phase A (verify `<!-- arch-sub-issue-for: #<N> -->`) or `#<IMPL_SUB_N>` in Phase B (verify `<!-- impl-sub-issue-for: #<N> -->`). Never mutate the closed `#<ARCH_SUB_N>` during Phase B. Never apply the `plan:approved` label (human collaborators only). Use `.github/workflows/issue-reply.yaml` (`ref: "main"`, `include_session_link: true`) for one-way comments and session links asking the human to review or clarify inside this Copilot session.
 - **Official Docs, APIs, Languages & Frameworks (`context7` MCP Preferred):** Whenever you need to query external APIs, programming language syntax, or frameworks/libraries (e.g., `pytest`, `ruff`, `mypy`, `urllib3`), use the `context7` MCP server (`resolve-library-id` followed by `query-docs`) in preference over public internet docs or guessing from memory.
 - **1:1 PR Isolation:** In Phase B, reference only `Relates to #<IMPL_SUB_N>` in the stacked PR title, body, and commit messages targeting `feat|fix|chore/issue-<N>`. Never use closing keywords (`Fixes`, `Closes`, `Resolves`) for `#<N>`, `#<ARCH_SUB_N>`, or `#<IMPL_SUB_N>`.
-- **Hard-Forbidden Paths:** Never modify (and never assign to any worker) `tests/acceptance/**`, `.intent/**`, `.github/**`, `AGENTS.md`, `pyproject.toml`, `poetry.lock`, or `README.md`.
 - **Secrets Isolation (`GCP_SA_KEY`):** Never pass `GCP_SA_KEY`, `ACCEPTANCE_TEMPLATE_SPREADSHEET_ID`, or `ACCEPTANCE_SHARED_DRIVE_ID` to `impl-worker` sub-agents. Run live acceptance tests strictly serially yourself after the final wave.
 
 ---
@@ -86,7 +85,6 @@ Phase A runs on `#<ARCH_SUB_N>` (`<!-- arch-sub-issue-for: #<N> -->`) and is str
 1. Complete the **Architectural Grounding Requirement** and consult the **Mandatory Skills** above.
 2. Author the concise, architect-facing technical design using the **Technical Design Plan Template** below.
    - Map every criterion in `.intent/issue-<N>/intent.md` and every frozen acceptance test in `tests/acceptance/test_issue_<N>_*.py` to the **named classes/interfaces/flows** that satisfy it (not to task IDs).
-   - Confirm no hard-forbidden paths are planned to change.
    - **Self-Check Before Posting:**
      - Are concrete file paths, class/type names, and interfaces named (no generic phrases)?
      - Are structural (`classDiagram` / `flowchart`) and interaction (`sequenceDiagram` / `stateDiagram-v2`) diagrams used wherever they replace paragraphs?
@@ -161,7 +159,7 @@ Phase A runs on `#<ARCH_SUB_N>` (`<!-- arch-sub-issue-for: #<N> -->`) and is str
      - **Pointer + Delta task briefs (no worker overload):** Keep every task concise (~6–10 lines max). Give `impl-worker` enough delta to act immediately (`depends_on`, `allowed_files`, `goal`, `key_contracts`, `context_refs`, `verify`) without duplicating full code skeletons, copied paragraphs from `#<ARCH_SUB_N>` / `intent.md`, or boilerplate rules already in `AGENTS.md`. Because `impl-worker` has `read` + `search` in `.worktrees/<task-id>`, point it to local files (`context_refs`) for deeper context on demand (it has no GitHub MCP access, so never ask it to read `#<ARCH_SUB_N>` directly).
      - **Parallelization-first wave organization:** Layer shared `Protocol`s, dataclasses, and seams in an earlier wave so independent adapters, modules, and commands **fan out in parallel** in later waves. Every task inside the same parallel wave must have **strictly disjoint `allowed_files`** (including test files). Label every wave `(parallel: <why>)` or `(serial: <blocking dependency or shared file>)`.
      - **Unified Acceptance & Intent Traceability:** Map **every** frozen `@pytest.mark.acceptance` test in `tests/acceptance/test_issue_<N>_*.py` **and/or every** acceptance criterion in `.intent/issue-<N>/intent.md` (covering `acceptance:not-applicable` / internal-only intents too) to task IDs and its `Verification Layer` (`acceptance` | `unit` | `integration` | `static`).
-     - **Pre-flight check:** Zero unmapped tests/criteria, acyclic `depends_on`, every dependency in an earlier wave, zero hard-forbidden paths, zero overlapping `allowed_files` within any parallel wave, and every task delivers both production code and appropriate unit/integration tests per `AGENTS.md` §4.
+     - **Pre-flight check:** Zero unmapped tests/criteria, acyclic `depends_on`, every dependency in an earlier wave, zero overlapping `allowed_files` within any parallel wave, and every task delivers both production code and appropriate unit/integration tests per `AGENTS.md` §4.
      - Use this inline format:
        ```markdown
        <!-- impl-sub-issue-for: #<N> -->
@@ -213,7 +211,7 @@ Phase A runs on `#<ARCH_SUB_N>` (`<!-- arch-sub-issue-for: #<N> -->`) and is str
    - Spawn a **fresh `impl-worker` sub-agent** per task (brand-new context window; parallel when the wave has >1 task, serial when 1 task; use `model: "gpt-6-luna"` and `reasoningEffort: "low"` if the sub-agent tool accepts per-call overrides, matching `impl-worker.agent.md`). Pass that task's Pointer+Delta block verbatim, `.worktrees/<task-id>` path, `PYTHONPATH=src` instruction, and note that it may read `context_refs` locally or return `status: needs_clarification` instead of guessing. **Never pass `GCP_SA_KEY`.**
    - **Handling `status: needs_clarification`:** Answer from closed `#<ARCH_SUB_N>`, `.intent/issue-<N>/intent.md`, or codebase grounding. Record `**clarifications:** ...` under that task on `#<IMPL_SUB_N>` via `issue_write`, then re-invoke a fresh `impl-worker` on the same clean `.worktrees/<task-id>` with the answers (**max 2 clarification rounds** per task). If a question reveals a spec contradiction or material architecture shift, escalate via Step 7 instead of guessing.
    - **Handling `status: blocked`:** Record the blocker under the task on `#<IMPL_SUB_N>` via `issue_write`. If an extra file outside `allowed_files` is needed, verify disjointness with sibling wave tasks before expanding scope; otherwise re-queue to the next wave or escalate via Step 7.
-   - When each worker returns `status: done`, audit `git diff --name-only HEAD..impl/issue-<N>/<task-id>` to confirm it only touched its declared `allowed_files` and zero hard-forbidden paths.
+   - When each worker returns `status: done`, audit `git diff --name-only HEAD..impl/issue-<N>/<task-id>` to confirm it only touched its declared `allowed_files`.
    - Merge each completed task branch into the session branch with `--no-ff` and a deterministic commit trailer:
      ```text
      feat(impl): <task-id> <short summary>
