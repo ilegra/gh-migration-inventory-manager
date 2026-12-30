@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,6 +16,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
+from fakes.github_server import GitHubFakeFactory, GitHubFakeServer, ScenarioConfig
 from gh_migration_inventory_manager.google import (
     Credentials,
     Row,
@@ -80,6 +81,36 @@ def mock_spreadsheet(mock_sheets_service: MagicMock) -> Spreadsheet:
         sheet_name="Inventario",
         service=mock_sheets_service,
     )
+
+
+@pytest.fixture
+def github_fake_factory() -> Generator[GitHubFakeFactory, None, None]:
+    """Create isolated local GitHub fakes and stop all of them at teardown."""
+    servers: list[GitHubFakeServer] = []
+
+    def create_server(
+        *,
+        seed: Mapping[str, object] | None = None,
+        scenario: ScenarioConfig | None = None,
+    ) -> GitHubFakeServer:
+        server = GitHubFakeServer(seed=seed, scenario=scenario)
+        servers.append(server)
+        server.start()
+        return server
+
+    try:
+        yield create_server
+    finally:
+        failures: list[Exception] = []
+        for server in reversed(servers):
+            try:
+                server.stop()
+            except Exception as error:
+                failures.append(error)
+        if failures:
+            raise RuntimeError(
+                f"Failed to stop {len(failures)} GitHub fake server(s)"
+            ) from failures[0]
 
 
 _logger = logging.getLogger(__name__)
