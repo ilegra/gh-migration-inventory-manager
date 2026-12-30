@@ -281,7 +281,7 @@ class GitHubFakeServer:
                 return self._error_response(404, route, page, per_page)
             except _MalformedRequest:
                 return self._error_response(400, route, page, per_page)
-            except (TypeError, ValueError, KeyError):
+            except (TypeError, ValueError):
                 return self._error_response(422, route, page, per_page)
 
     def _read_route(
