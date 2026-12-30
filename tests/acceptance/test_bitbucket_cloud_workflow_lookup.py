@@ -1,5 +1,3 @@
-"""Acceptance tests for Bitbucket Cloud workflow project collection and lookup (#251)."""
-
 from __future__ import annotations
 
 import io
@@ -18,7 +16,6 @@ from gh_migration_inventory_manager.cli import build_parser, run_cli
 
 @pytest.fixture
 def local_jenkins_bitbucket_cloud_api() -> Generator[str, None, None]:
-    """Start an ephemeral local HTTP server mimicking a Jenkins controller with Bitbucket Cloud jobs."""
     base_url_holder: dict[str, str] = {"base_url": ""}
 
     tf_config_xml = """<?xml version='1.1' encoding='UTF-8'?>
@@ -153,7 +150,6 @@ def test_given_bitbucket_cloud_jenkins_jobs_when_scraping_via_cli_and_querying_b
     gcp_credentials_path: str,
     local_jenkins_bitbucket_cloud_api: str,
 ) -> None:
-    """Verify Bitbucket Cloud Jenkins jobs persist blank project and match by Bitbucket project and repo slug."""
     parser = build_parser()
     args = parser.parse_args(
         [
@@ -211,7 +207,6 @@ def test_given_no_matching_workflows_when_querying_pipeline_inventory_by_reposit
     gcp_credentials_path: str,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Verify empty get_pipelines_for_repository result emits a WARNING log for operator visibility."""
     pipeline_inv = PipelineInventory(
         spreadsheet_id=isolated_spreadsheet.id,
         credentials_path=gcp_credentials_path,

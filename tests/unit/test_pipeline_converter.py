@@ -1,5 +1,3 @@
-"""Unit tests for PipelineConverter."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -19,7 +17,6 @@ from gh_migration_inventory_manager.scrap import (
 def test_given_valid_pipeline_when_converting_to_record_then_populates_all_fields() -> (
     None
 ):
-    """Test standard pipeline model maps into a PipelineRecord correctly."""
     converter = PipelineConverter()
     build_time = datetime(2026, 10, 27, 12, 0, 0, tzinfo=UTC)
     pipeline = Pipeline(
@@ -54,7 +51,6 @@ def test_given_valid_pipeline_when_converting_to_record_then_populates_all_field
 def test_given_pipeline_with_repository_when_converting_then_links_scm_repository_data() -> (
     None
 ):
-    """Test SCM repository linkage fields are correctly resolved on PipelineRecord."""
     converter = PipelineConverter()
     repo = Repository(
         name="billing-api",
@@ -81,7 +77,6 @@ def test_given_pipeline_with_repository_when_converting_then_links_scm_repositor
 def test_given_pipeline_with_empty_branch_when_converting_then_falls_back_to_repository_default_branch() -> (
     None
 ):
-    """Test missing branch on pipeline falls back to repository default_branch."""
     converter = PipelineConverter()
     repo = Repository(
         name="core-service",
@@ -104,7 +99,6 @@ def test_given_pipeline_with_empty_branch_when_converting_then_falls_back_to_rep
 def test_given_pipeline_without_repository_when_converting_then_leaves_repository_fields_empty() -> (
     None
 ):
-    """Test pipeline without SCM linkage produces blank repository metadata."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="standalone-task",
@@ -123,7 +117,6 @@ def test_given_pipeline_without_repository_when_converting_then_leaves_repositor
 def test_given_pipeline_with_string_migration_status_when_converting_then_normalizes_to_enum() -> (
     None
 ):
-    """Test string migration statuses are normalized to MigrationStatus enum values."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="deploy-job",
@@ -140,14 +133,12 @@ def test_given_pipeline_with_string_migration_status_when_converting_then_normal
 
 
 def test_given_none_pipeline_when_converting_then_raises_value_error() -> None:
-    """Test passing None as pipeline raises ValueError."""
     converter = PipelineConverter()
     with pytest.raises(ValueError, match="Pipeline cannot be None"):
         converter.to_pipeline_record(None)
 
 
 def test_given_pipeline_with_blank_id_when_converting_then_raises_value_error() -> None:
-    """Test pipeline lacking name and qualified_name raises ValueError."""
     converter = PipelineConverter()
     pipeline = Pipeline(name="", platform="jenkins", full_path="", url="http://jenkins")
     with pytest.raises(ValueError, match="Pipeline workflow_id cannot be empty"):
@@ -157,7 +148,6 @@ def test_given_pipeline_with_blank_id_when_converting_then_raises_value_error() 
 def test_given_invalid_migration_status_when_converting_then_raises_value_error() -> (
     None
 ):
-    """Test unaccepted migration status values raise ValueError."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="test-job",
@@ -176,7 +166,6 @@ def test_given_invalid_migration_status_when_converting_then_raises_value_error(
 def test_given_pipeline_with_shared_components_and_execution_env_when_converting_then_formats_sorted_and_deduplicated() -> (
     None
 ):
-    """Test shared components and execution environment lists are deduplicated and sorted."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="complex-pipeline",
@@ -196,7 +185,6 @@ def test_given_pipeline_with_shared_components_and_execution_env_when_converting
 def test_given_pipeline_with_string_components_and_env_when_converting_then_preserves_strings() -> (
     None
 ):
-    """Test string representations for shared components and execution environment are preserved."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="string-pipeline",
@@ -216,7 +204,6 @@ def test_given_pipeline_with_string_components_and_env_when_converting_then_pres
 def test_given_collection_of_pipelines_when_converting_then_returns_list_of_records() -> (
     None
 ):
-    """Test to_pipeline_records batch converts a list of pipelines."""
     converter = PipelineConverter()
     pipelines = [
         Pipeline(
@@ -247,40 +234,14 @@ def test_given_collection_of_pipelines_when_converting_then_returns_list_of_reco
 def test_given_none_collection_when_converting_to_records_then_raises_value_error() -> (
     None
 ):
-    """Test to_pipeline_records raises ValueError if collection is None."""
     converter = PipelineConverter()
     with pytest.raises(ValueError, match="Pipelines collection cannot be None"):
         converter.to_pipeline_records(None)  # type: ignore[arg-type]
 
 
-def test_given_pipeline_with_explicit_project_and_repo_when_converting_then_populates_both() -> (
-    None
-):
-    """Test explicit project and repository on pipeline model are propagated to record."""
-    converter = PipelineConverter()
-    pipeline = Pipeline(
-        name="job-abc",
-        platform="jenkins",
-        full_path="proj-x/job-abc",
-        url="http://jenkins/proj-x/job-abc",
-        project="proj-x",
-        repository=Repository(
-            name="repo-abc",
-            project="proj-x",
-            url="https://github.com/proj-x/repo-abc.git",
-        ),
-    )
-
-    record = converter.to_pipeline_record(pipeline)
-
-    assert record.project == "proj-x"
-    assert record.repository == "repo-abc"
-
-
 def test_given_pipeline_with_composite_repo_association_when_converting_then_falls_back_to_parsing() -> (
     None
 ):
-    """Test fallback parsing of project and repository from composite repo association string."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="job-xyz",
@@ -302,7 +263,6 @@ def test_given_pipeline_with_composite_repo_association_when_converting_then_fal
 def test_given_pipeline_with_project_and_repository_when_converting_then_formats_canonical_association() -> (
     None
 ):
-    """Test pipeline with project and repository formats canonical project/repo association."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="job-canonical",
@@ -327,7 +287,6 @@ def test_given_pipeline_with_project_and_repository_when_converting_then_formats
 def test_given_pipeline_with_repository_only_when_converting_then_uses_repository_as_association() -> (
     None
 ):
-    """Test pipeline with repository name only uses repository without project prefix."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="job-standalone-repo",
@@ -350,7 +309,6 @@ def test_given_pipeline_with_repository_only_when_converting_then_uses_repositor
 def test_given_standalone_pipeline_when_converting_then_infers_project_and_repo_from_path() -> (
     None
 ):
-    """Test pipeline with no repository infers project and repository from full_path folder hierarchy."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="nightly-backup",
@@ -370,7 +328,6 @@ def test_given_standalone_pipeline_when_converting_then_infers_project_and_repo_
 def test_given_standalone_pipeline_without_folder_when_converting_then_produces_empty_project_and_repo() -> (
     None
 ):
-    """Test standalone pipeline without folder produces empty project and repo."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="nightly-backup",
@@ -390,7 +347,6 @@ def test_given_standalone_pipeline_without_folder_when_converting_then_produces_
 def test_given_folder_pipeline_with_repo_and_blank_project_when_converting_then_keeps_project_blank() -> (
     None
 ):
-    """Test folder-nested pipeline with linked repo and blank project does not use Jenkins folder as project."""
     converter = PipelineConverter()
     pipeline = Pipeline(
         name="terraform-module-sqs-amz",

@@ -30,6 +30,7 @@ from gh_migration_inventory_manager.scrap import (
     ScraperProvider,
     TokenAuthenticator,
     default_scraper_registry,
+    is_bitbucket_cloud_host,
 )
 
 logger = logging.getLogger(__name__)
@@ -97,7 +98,6 @@ class JenkinsClient:
             )
 
     def _build_auth_headers(self) -> dict[str, str]:
-        """Resolve authentication credentials and return appropriate HTTP headers."""
         if self.auth is None:
             return {}
         creds = self.auth.resolve_credentials()
@@ -113,7 +113,6 @@ class JenkinsClient:
         return headers
 
     def _get_crumb(self) -> tuple[str, str] | None:
-        """Resolve Jenkins CSRF protection crumb if enabled."""
         if self._crumb_checked:
             return self._crumb_cache
 
@@ -304,44 +303,39 @@ _NON_SCP_SCHEMES = ("http://", "https://", "ssh://", "svn://", "file://")
 
 
 def _clean_branch_spec(spec: str) -> str:
-    """Strip git branch specification prefixes."""
     clean = spec.strip()
     return clean.removeprefix("*/").removeprefix("refs/heads/").strip()
 
 
 def _extract_svn_branch(url: str) -> str:
-    """Extract branch or tag name from Subversion URL, defaulting to trunk."""
     match = _SVN_BRANCH_TAG_PATTERN.search(url)
     return match.group(1) if match else "trunk"
 
 
-def _is_bitbucket_cloud_host(host: str) -> bool:
-    """Return True if host belongs to Bitbucket Cloud (bitbucket.org)."""
-    clean_host = host.strip().lower()
-    return clean_host == "bitbucket.org" or clean_host.endswith(".bitbucket.org")
-
-
-def _is_bitbucket_cloud_url(url: str) -> bool:
-    """Return True if the SCM or server URL points to Bitbucket Cloud."""
-    clean_url = str(url or "").strip()
-    if not clean_url:
-        return False
-    host = ""
+def _split_scm_url(clean_url: str) -> tuple[str, str]:
     if not clean_url.startswith(_NON_SCP_SCHEMES):
         scp_match = _SCP_URL_PATTERN.match(clean_url)
         if scp_match:
-            host = scp_match.group(1)
-        else:
-            try:
-                host = urllib.parse.urlsplit(clean_url).hostname or ""
-            except ValueError:
-                return False
-    else:
-        try:
-            host = urllib.parse.urlsplit(clean_url).hostname or ""
-        except ValueError:
-            return False
-    return _is_bitbucket_cloud_host(host)
+            return scp_match.group(1).lower(), scp_match.group(2).strip("/")
+    try:
+        parsed = urllib.parse.urlsplit(clean_url)
+        return (parsed.hostname or "").lower(), parsed.path.strip("/")
+    except ValueError as exc:
+        logger.debug(
+            "Failed to parse SCM URL '%s' via urlsplit: %s",
+            clean_url,
+            exc,
+        )
+        raw = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]*", "", clean_url)
+        return "", raw.split("?")[0].split("#")[0].strip("/")
+
+
+def _is_bitbucket_cloud_url(url: str) -> bool:
+    clean_url = str(url or "").strip()
+    if not clean_url:
+        return False
+    host, _ = _split_scm_url(clean_url)
+    return is_bitbucket_cloud_host(host)
 
 
 _SOURCE_XML_FIELDS = (
@@ -358,7 +352,6 @@ _SOURCE_XML_FIELDS = (
 
 
 def _parse_config_xml(xml_text: str) -> dict[str, Any] | None:
-    """Parse Jenkins job config.xml for definition, SCM, and multibranch metadata."""
     try:
         root = ET.fromstring(xml_text)  # nosec B314
     except Exception:
@@ -482,7 +475,6 @@ class JenkinsPipelineScraper(PipelineScraper):
     def _resolve_pipeline_type(
         self, job_class: str, definition: dict[str, Any]
     ) -> PipelineType:
-        """Classify pipeline type based on Jenkins job class and definition."""
         cls_lower = (job_class or "").lower()
         if "workflowmultibranch" in cls_lower:
             return PipelineType.MULTIBRANCH
@@ -519,39 +511,7 @@ class JenkinsPipelineScraper(PipelineScraper):
         if not clean_url:
             return None, ""
 
-        if not clean_url.startswith(_NON_SCP_SCHEMES):
-            scp_match = _SCP_URL_PATTERN.match(clean_url)
-            if scp_match:
-                host = scp_match.group(1).lower()
-                path = scp_match.group(2).strip("/")
-            else:
-                try:
-                    parsed = urllib.parse.urlsplit(clean_url)
-                    path = parsed.path.strip("/")
-                    host = (parsed.hostname or "").lower()
-                except ValueError as exc:
-                    logger.debug(
-                        "Failed to parse SCM URL '%s' via urlsplit: %s",
-                        clean_url,
-                        exc,
-                    )
-                    raw = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]*", "", clean_url)
-                    path = raw.split("?")[0].split("#")[0].strip("/")
-                    host = ""
-        else:
-            try:
-                parsed = urllib.parse.urlsplit(clean_url)
-                path = parsed.path.strip("/")
-                host = (parsed.hostname or "").lower()
-            except ValueError as exc:
-                logger.debug(
-                    "Failed to parse SCM URL '%s' via urlsplit: %s",
-                    clean_url,
-                    exc,
-                )
-                raw = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*://[^/]*", "", clean_url)
-                path = raw.split("?")[0].split("#")[0].strip("/")
-                host = ""
+        host, path = _split_scm_url(clean_url)
 
         path_lower = path.lower()
         if "projects/" in path_lower:
@@ -595,7 +555,7 @@ class JenkinsPipelineScraper(PipelineScraper):
             project_slug = "/".join(segments[:-1])
             return project_slug, repo_slug
 
-        if _is_bitbucket_cloud_host(host):
+        if is_bitbucket_cloud_host(host):
             return None, repo_slug
 
         project_slug = segments[-2]
@@ -606,7 +566,6 @@ class JenkinsPipelineScraper(PipelineScraper):
     def _extract_repository(
         self, definition: dict[str, Any], sources: list[dict[str, Any]]
     ) -> tuple[Repository | None, str | None, str | None]:
-        """Extract SCM repository linkage, file path, and target branch."""
         scm = definition.get("scm") or {}
         file_path = definition.get("scriptPath")
 
@@ -666,7 +625,7 @@ class JenkinsPipelineScraper(PipelineScraper):
             raw_repo = source.get("repositorySlug") or source.get("repository")
             repo_name = str(raw_repo or "").strip()
 
-            if clean_remote and (not project or not repo_name):
+            if clean_remote and ((not project and not is_bb_cloud) or not repo_name):
                 parsed_proj, parsed_repo = self.parse_scm_url(clean_remote)
                 if not project and not is_bb_cloud:
                     project = parsed_proj
@@ -726,7 +685,6 @@ class JenkinsPipelineScraper(PipelineScraper):
         return None, file_path, None
 
     def _extract_triggers(self, job_data: dict[str, Any]) -> list[PipelineTrigger]:
-        """Detect execution triggers from job causes or properties."""
         triggers: list[PipelineTrigger] = []
         actions = job_data.get("actions") or []
         for act in actions:
@@ -758,7 +716,6 @@ class JenkinsPipelineScraper(PipelineScraper):
         return triggers
 
     def _extract_shared_libraries(self, job_data: dict[str, Any]) -> list[str]:
-        """Extract referenced shared libraries from actions, properties, or scripts."""
         libs: set[str] = set()
 
         last_build = job_data.get("lastBuild") or {}
@@ -792,7 +749,6 @@ class JenkinsPipelineScraper(PipelineScraper):
         return sorted(libs)
 
     def _extract_agent_labels(self, job_data: dict[str, Any]) -> list[str]:
-        """Extract runner/agent labels from assigned labels, expressions, or scripts."""
         labels: set[str] = set()
 
         assigned_label = job_data.get("assignedLabel")
@@ -829,7 +785,6 @@ class JenkinsPipelineScraper(PipelineScraper):
     def _fetch_job_config_xml(
         self, job_data: dict[str, Any], full_path: str
     ) -> str | None:
-        """Attempt to fetch config.xml for a Jenkins job using transport client."""
         if not hasattr(self.client, "get_config_xml"):
             return None
         url = str(job_data.get("url", "")).strip()
@@ -847,7 +802,6 @@ class JenkinsPipelineScraper(PipelineScraper):
     def _fetch_configs_for_jobs(
         self, leaf_jobs: list[tuple[dict[str, Any], str]]
     ) -> list[str | None]:
-        """Fetch config.xml for a batch of leaf jobs using bounded concurrency."""
         if not leaf_jobs:
             return []
         if self.max_workers == 1 or len(leaf_jobs) == 1:
@@ -865,7 +819,6 @@ class JenkinsPipelineScraper(PipelineScraper):
             return [future.result() for future in futures]
 
     def _traverse_folder(self, folder_path: str, current_depth: int) -> list[Pipeline]:
-        """Recursively query Jenkins folders and discover pipeline entities."""
         if current_depth > self.tree_depth:
             return []
 

@@ -589,6 +589,12 @@ def format_stacks(stacks: list[Any]) -> str:
     return ", ".join(formatted)
 
 
+def is_bitbucket_cloud_host(host: str) -> bool:
+    """Return True if host belongs to Bitbucket Cloud (bitbucket.org)."""
+    clean_host = host.strip().lower()
+    return clean_host == "bitbucket.org" or clean_host.endswith(".bitbucket.org")
+
+
 @runtime_checkable
 class ScraperProvider(Protocol):
     """Contract for platform scraper registration and CLI argument binding."""
@@ -681,6 +687,7 @@ __all__ = [
     "extract_status_check_contexts",
     "format_rule_parameters",
     "format_stacks",
+    "is_bitbucket_cloud_host",
     "normalize_role",
     "normalize_rule_type",
     "parse_rule_parameters",
