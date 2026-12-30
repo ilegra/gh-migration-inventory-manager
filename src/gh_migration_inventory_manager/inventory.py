@@ -103,7 +103,6 @@ _VALID_STATUS_DISPLAY: str = ", ".join(
 
 
 def _from_sheet_label(label: str) -> MigrationStatus:
-    """Parse spreadsheet label into the corresponding MigrationStatus."""
     clean = (label or "").strip().lower()
     if not clean:
         return MigrationStatus.WAITTING
@@ -247,7 +246,6 @@ class PolicyRecord:
 
 
 def _build_credentials(credentials: Any, credentials_path: str | None) -> Any:
-    """Validate credentials configuration and build Credentials instance."""
     if credentials is not None:
         if credentials_path is not None:
             configured_path = getattr(credentials, "credentials_path", None)
@@ -272,7 +270,6 @@ def _build_credentials(credentials: Any, credentials_path: str | None) -> Any:
 
 
 def _can_batch_add(sheet: Any) -> bool:
-    """Check if sheet client supports batch_add safely with mock doubles."""
     is_mock = hasattr(sheet, "_mock_name") or hasattr(sheet, "assert_called")
     if not is_mock:
         return hasattr(sheet, "batch_add") and callable(sheet.batch_add)
@@ -292,7 +289,6 @@ def _can_batch_add(sheet: Any) -> bool:
 
 
 def _can_batch_update(sheet: Any) -> bool:
-    """Check if sheet client supports batch_update_rows safely with mock doubles."""
     is_mock = hasattr(sheet, "_mock_name") or hasattr(sheet, "assert_called")
     if not is_mock:
         return hasattr(sheet, "batch_update_rows") and callable(sheet.batch_update_rows)
@@ -320,13 +316,11 @@ class _CacheableInventoryMixin:
     _lock: threading.RLock
 
     def _init_cache_state(self, use_cache: bool) -> None:
-        """Initialize cache flag, re-entrant lock, and propagate to injected sheet."""
         self.use_cache = bool(use_cache)
         self._lock = threading.RLock()
         self._propagate_cache_flag()
 
     def _propagate_cache_flag(self) -> None:
-        """Enable caching on an injected Spreadsheet when use_cache is True."""
         if (
             self.use_cache
             and self.spreadsheet is not None
@@ -335,7 +329,6 @@ class _CacheableInventoryMixin:
             self.spreadsheet.use_cache = True
 
     def _write_lock(self) -> AbstractContextManager[Any]:
-        """Return inventory lock when caching is enabled, otherwise a no-op context."""
         return self._lock if self.use_cache else nullcontext()
 
     def invalidate_cache(self) -> None:
@@ -386,22 +379,12 @@ class Inventory(_CacheableInventoryMixin):
             self.converter = _RepoConverter()
 
     def _validate_and_build_credentials(self) -> Any:
-        """Validate credentials configuration and build Credentials instance."""
         self.credentials = _build_credentials(self.credentials, self.credentials_path)
         return self.credentials
 
     _build_credentials = _validate_and_build_credentials
 
     def _validate_spreadsheet(self, sheet: SpreadsheetClient | Any) -> None:
-        """Validate spreadsheet ID consistency and remote accessibility.
-
-        Raises:
-            ValueError: If spreadsheet configuration is inconsistent.
-            InventoryNotFoundError: If inventory storage does not exist (HTTP 404).
-            InventoryAccessError: If access is denied (HTTP 403) or
-                unauthorized (HTTP 401).
-            InventoryError: For general inventory storage errors.
-        """
         if self.spreadsheet_id is not None:
             configured_id = getattr(sheet, "id", None)
             if configured_id and configured_id != str(self.spreadsheet_id).strip():
@@ -414,12 +397,6 @@ class Inventory(_CacheableInventoryMixin):
             sheet.validate()
 
     def _build_spreadsheet(self) -> SpreadsheetClient:
-        """Build a new Spreadsheet client from spreadsheet_id and credentials.
-
-        Raises:
-            ValueError: If spreadsheet_id or credentials configuration is missing.
-            FileNotFoundError: If the credentials file does not exist.
-        """
         if not self.spreadsheet_id or not str(self.spreadsheet_id).strip():
             raise ValueError("Missing Google Spreadsheet ID. Pass --spreadsheet-id.")
 
@@ -436,7 +413,6 @@ class Inventory(_CacheableInventoryMixin):
         )
 
     def _get_spreadsheet(self) -> SpreadsheetClient:
-        """Return a validated, tab-provisioned Spreadsheet client."""
         with self._lock:
             if self.spreadsheet is None:
                 self.spreadsheet = self._build_spreadsheet()
@@ -452,16 +428,13 @@ class Inventory(_CacheableInventoryMixin):
 
     @staticmethod
     def _from_sheet_label(label: str) -> MigrationStatus:
-        """Parse spreadsheet label into the corresponding MigrationStatus."""
         return _from_sheet_label(label)
 
     @staticmethod
     def _validate_status(status: Any) -> MigrationStatus:
-        """Validate that status is a valid MigrationStatus or valid status string."""
         return validate_migration_status(status)
 
     def _find_row(self, name: str, project: str | None = None) -> Any | None:
-        """Find a row matching repository name and optional project."""
         sheet = self.spreadsheet
         if sheet is None:
             sheet = self._get_spreadsheet()
@@ -485,7 +458,6 @@ class Inventory(_CacheableInventoryMixin):
     def _apply_status_timestamps(
         record: InventoryRecord, status: MigrationStatus
     ) -> None:
-        """Update migration timestamps based on transition status."""
         if status in (MigrationStatus.ACTIVE_IN_BOTH, MigrationStatus.MIGRATED):
             now = datetime.now(UTC)
             if record.gh_migratation is None:
@@ -847,12 +819,10 @@ class PipelineInventory(_CacheableInventoryMixin):
             self.converter = _PipelineConverter()
 
     def _validate_and_build_credentials(self) -> Any:
-        """Validate credentials configuration and build Credentials instance."""
         self.credentials = _build_credentials(self.credentials, self.credentials_path)
         return self.credentials
 
     def _validate_and_build_spreadsheet(self) -> SpreadsheetClient:
-        """Validate spreadsheet configuration and build Spreadsheet instance."""
         with self._lock:
             if self.spreadsheet is not None:
                 self._propagate_cache_flag()
@@ -903,7 +873,6 @@ class PipelineInventory(_CacheableInventoryMixin):
             return self.spreadsheet
 
     def _get_spreadsheet(self) -> SpreadsheetClient:
-        """Retrieve, validate, and return the underlying Spreadsheet client."""
         if self.spreadsheet is not None:
             if not getattr(self, "_spreadsheet_initialized", False):
                 return self._validate_and_build_spreadsheet()
@@ -911,7 +880,6 @@ class PipelineInventory(_CacheableInventoryMixin):
         return self._validate_and_build_spreadsheet()
 
     def _find_row(self, workflow_id: str) -> Any | None:
-        """Find a row matching workflow ID."""
         sheet = self._get_spreadsheet()
         clean_id = workflow_id.strip() if isinstance(workflow_id, str) else ""
         if not clean_id:
@@ -1038,6 +1006,13 @@ class PipelineInventory(_CacheableInventoryMixin):
                 matched.append(p)
             elif (p.repository_association or "").strip().lower() in pipe_assoc_targets:
                 matched.append(p)
+        if not matched:
+            logger.warning(
+                "No workflows found in '%s' tab for repository '%s/%s'",
+                self.sheet_name,
+                project_slug,
+                repo_slug,
+            )
         return matched
 
     def compute_diff(self, records: list[PipelineRecord]) -> Any:
@@ -1151,12 +1126,10 @@ class TeamInventory(_CacheableInventoryMixin):
             self.differ = TeamDiffer()
 
     def _validate_and_build_credentials(self) -> Any:
-        """Validate credentials configuration and build Credentials instance."""
         self.credentials = _build_credentials(self.credentials, self.credentials_path)
         return self.credentials
 
     def _validate_and_build_spreadsheet(self) -> SpreadsheetClient:
-        """Validate spreadsheet configuration and build Spreadsheet instance."""
         with self._lock:
             if self.spreadsheet is not None:
                 self._propagate_cache_flag()
@@ -1207,7 +1180,6 @@ class TeamInventory(_CacheableInventoryMixin):
             return self.spreadsheet
 
     def _get_spreadsheet(self) -> SpreadsheetClient:
-        """Retrieve, validate, and return the underlying Spreadsheet client."""
         if self.spreadsheet is not None:
             if not getattr(self, "_spreadsheet_initialized", False):
                 return self._validate_and_build_spreadsheet()
@@ -1217,7 +1189,6 @@ class TeamInventory(_CacheableInventoryMixin):
     def _find_row(
         self, team_slug: str, target_repo_or_project: str | None = None
     ) -> Any | None:
-        """Find a row matching team slug and optional target scope."""
         sheet = self._get_spreadsheet()
         clean_slug = team_slug.strip() if isinstance(team_slug, str) else ""
         if not clean_slug:
@@ -1512,12 +1483,10 @@ class PolicyInventory(_CacheableInventoryMixin):
             self.differ = PolicyDiffer()
 
     def _validate_and_build_credentials(self) -> Any:
-        """Validate credentials configuration and build Credentials instance."""
         self.credentials = _build_credentials(self.credentials, self.credentials_path)
         return self.credentials
 
     def _validate_and_build_spreadsheet(self) -> SpreadsheetClient:
-        """Validate spreadsheet configuration and build Spreadsheet instance."""
         with self._lock:
             if self.spreadsheet is not None:
                 self._propagate_cache_flag()
@@ -1568,7 +1537,6 @@ class PolicyInventory(_CacheableInventoryMixin):
             return self.spreadsheet
 
     def _get_spreadsheet(self) -> SpreadsheetClient:
-        """Retrieve, validate, and return the underlying Spreadsheet client."""
         if self.spreadsheet is not None:
             if not getattr(self, "_spreadsheet_initialized", False):
                 return self._validate_and_build_spreadsheet()
@@ -1581,7 +1549,6 @@ class PolicyInventory(_CacheableInventoryMixin):
         target_ref_pattern: Any,
         normalized_rule_type: Any,
     ) -> tuple[str, str, str]:
-        """Validate and sanitize policy composite key."""
         clean_scope = str(policy_scope).strip() if policy_scope is not None else ""
         if not clean_scope:
             raise ValueError("Policy scope cannot be empty.")
@@ -1610,7 +1577,6 @@ class PolicyInventory(_CacheableInventoryMixin):
         target_ref_pattern: str,
         normalized_rule_type: str,
     ) -> Any | None:
-        """Find a row matching composite key (scope, ref_pattern, rule_type)."""
         sheet = self._get_spreadsheet()
         clean_scope, clean_target, clean_rule = self._validate_policy_key(
             policy_scope, target_ref_pattern, normalized_rule_type
@@ -1987,7 +1953,28 @@ class InventoryGraph:
         proj_scope = f"project:{clean_proj}"
         proj_targets = {proj_scope, clean_proj}
 
-        # Effective policies (repo + project-inherited + global)
+        return CorrelatedRepositoryProfile(
+            project_slug=project_slug,
+            repo_slug=repo_slug,
+            repository=matched_repo,
+            effective_policies=self._collect_effective_policies(
+                clean_proj, clean_repo, repo_targets, proj_scope
+            ),
+            pipelines=self._collect_correlated_pipelines(
+                clean_proj, clean_repo, pipe_assoc_targets
+            ),
+            teams=self._collect_effective_teams(
+                clean_proj, clean_repo, repo_targets, proj_targets
+            ),
+        )
+
+    def _collect_effective_policies(
+        self,
+        clean_proj: str,
+        clean_repo: str,
+        repo_targets: set[str],
+        proj_scope: str,
+    ) -> list[PolicyRecord]:
         effective_policies: list[PolicyRecord] = []
         for p in self.policies:
             p_proj = (p.project or "").strip().lower()
@@ -2003,8 +1990,14 @@ class InventoryGraph:
                 effective_policies.append(p)
             elif scope in ("global", "") or (not p_proj and not p_repo and not scope):
                 effective_policies.append(p)
+        return effective_policies
 
-        # Correlated pipelines
+    def _collect_correlated_pipelines(
+        self,
+        clean_proj: str,
+        clean_repo: str,
+        pipe_assoc_targets: set[str],
+    ) -> list[PipelineRecord]:
         correlated_pipelines: list[PipelineRecord] = []
         for pl in self.pipelines:
             pl_proj = (pl.project or "").strip().lower()
@@ -2016,8 +2009,15 @@ class InventoryGraph:
             ) or assoc in pipe_assoc_targets
             if is_pipe_match:
                 correlated_pipelines.append(pl)
+        return correlated_pipelines
 
-        # Correlated teams (repo + project-inherited)
+    def _collect_effective_teams(
+        self,
+        clean_proj: str,
+        clean_repo: str,
+        repo_targets: set[str],
+        proj_targets: set[str],
+    ) -> list[TeamRecord]:
         effective_teams: list[TeamRecord] = []
         for t in self.teams:
             t_proj = (t.project or "").strip().lower()
@@ -2031,15 +2031,7 @@ class InventoryGraph:
                 effective_teams.append(t)
             elif (t_proj == clean_proj and not t_repo) or target in proj_targets:
                 effective_teams.append(t)
-
-        return CorrelatedRepositoryProfile(
-            project_slug=project_slug,
-            repo_slug=repo_slug,
-            repository=matched_repo,
-            effective_policies=effective_policies,
-            pipelines=correlated_pipelines,
-            teams=effective_teams,
-        )
+        return effective_teams
 
     def get_project_profile(self, project_slug: str) -> CorrelatedProjectProfile:
         """Return the correlated profile for an entire project."""

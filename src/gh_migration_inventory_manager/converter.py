@@ -31,17 +31,12 @@ from gh_migration_inventory_manager.scrap import (
 class RepositoryConverter:
     """Conversion adapter bridging VCS discovery models and inventory records."""
 
-    def __init__(self) -> None:
-        """Initialize a new RepositoryConverter instance."""
-
     def _validate_status(self, status: Any) -> MigrationStatus:
-        """Validate that status is a valid MigrationStatus or valid status string."""
         return validate_migration_status(status)
 
     def _apply_status_timestamps(
         self, record: InventoryRecord, status: MigrationStatus
     ) -> None:
-        """Update migration timestamps based on transition status."""
         if status in (MigrationStatus.ACTIVE_IN_BOTH, MigrationStatus.MIGRATED):
             now = datetime.now(UTC)
             if record.gh_migratation is None:
@@ -131,7 +126,6 @@ class RepositoryConverter:
 
 
 def _format_delimited_string(raw: Any) -> str:
-    """Format a string or iterable of items into a sorted comma-delimited string."""
     if isinstance(raw, str):
         return raw.strip()
     if isinstance(raw, Iterable):
@@ -142,16 +136,6 @@ def _format_delimited_string(raw: Any) -> str:
 
 
 def _parse_scope_project_repo(scope: str) -> tuple[str, str]:
-    """Extract (project, repository) from a legacy scope or target string.
-
-    Rules:
-    - 'project:KEY' -> ('KEY', '')
-    - 'repo:KEY/SLUG' -> ('KEY', 'SLUG')
-    - 'repo:SLUG' -> ('', 'SLUG')
-    - 'global' or empty -> ('', '')
-    - 'PROJ/REPO' or '/PROJ/REPO' -> ('PROJ', 'REPO')
-    - other -> ('', scope)
-    """
     clean = str(scope or "").strip()
     if not clean or clean.lower() == "global":
         return "", ""
@@ -173,13 +157,6 @@ def _parse_scope_project_repo(scope: str) -> tuple[str, str]:
 
 
 def _parse_repo_assoc_project_repo(assoc: str) -> tuple[str, str]:
-    """Extract (project, repository) from a repository association string.
-
-    Rules:
-    - 'PROJ/REPO' -> ('PROJ', 'REPO')
-    - 'REPO' -> ('', 'REPO')
-    - empty -> ('', '')
-    """
     clean = str(assoc or "").strip()
     if not clean:
         return "", ""
@@ -195,11 +172,7 @@ def _parse_repo_assoc_project_repo(assoc: str) -> tuple[str, str]:
 class PipelineConverter:
     """Conversion adapter for CI/CD pipeline discovery models and inventory entities."""
 
-    def __init__(self) -> None:
-        """Initialize a new PipelineConverter instance."""
-
     def _validate_status(self, status: Any) -> MigrationStatus:
-        """Validate that status is a valid MigrationStatus or valid status string."""
         return validate_migration_status(status)
 
     def to_pipeline_record(
@@ -253,11 +226,10 @@ class PipelineConverter:
         if not project and "/" in repo_name:
             project, repo_name = _parse_repo_assoc_project_repo(repo_name)
 
-        if not project and "/" in clean_id:
+        if not project and not repo_name and "/" in clean_id:
             parts = clean_id.strip("/").split("/", 1)
             project = parts[0].strip()
-            if not repo_name:
-                repo_name = parts[1].strip()
+            repo_name = parts[1].strip()
 
         repo_assoc = f"{project}/{repo_name}" if project and repo_name else repo_name
 
@@ -314,9 +286,6 @@ class PipelineConverter:
 
 class TeamConverter:
     """Conversion adapter bridging team discovery models and inventory entities."""
-
-    def __init__(self) -> None:
-        """Initialize a new TeamConverter instance."""
 
     def to_team_record(
         self,
@@ -409,11 +378,7 @@ class TeamConverter:
 class PolicyConverter:
     """Adapter between branch policy discovery models and inventory entities."""
 
-    def __init__(self) -> None:
-        """Initialize a new PolicyConverter instance."""
-
     def _format_bypass_slugs(self, slugs: Any) -> str:
-        """Format a list or string of team names/slugs into sorted comma slugs."""
         if slugs is None:
             return ""
         if isinstance(slugs, str):
@@ -430,7 +395,6 @@ class PolicyConverter:
         return ", ".join(sorted(normalized))
 
     def _format_origin_raw(self, raw: Any) -> str:
-        """Format origin raw policy payload into serialized string."""
         if raw is None:
             return ""
         if isinstance(raw, str):
