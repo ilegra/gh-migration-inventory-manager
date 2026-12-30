@@ -1604,12 +1604,12 @@ class TestJenkinsPipelineScraper:
         assert pipe.full_path == "ci"
         assert pipe.platform == "jenkins"
         assert pipe.pipeline_type == PipelineType.MULTIBRANCH
-        assert pipe.project == "my-org"
+        assert pipe.project == ""
         assert pipe.file_path == ".cicd/Jenkinsfile/ci"
         assert pipe.branch is None
         assert pipe.repository is not None
         assert pipe.repository.name == "my-repo"
-        assert pipe.repository.project == "my-org"
+        assert pipe.repository.project is None
         assert pipe.repository.url == "https://bitbucket.org/my-org/my-repo"
         assert pipe.repository.default_branch is None
 
@@ -1859,8 +1859,9 @@ class TestJenkinsPipelineScraper:
 
         assert len(pipelines) == 1
         pipe = pipelines[0]
+        assert pipe.project == ""
         assert pipe.repository is not None
-        assert pipe.repository.project == "real-org"
+        assert pipe.repository.project is None
         assert pipe.repository.name == "real-repo"
         assert pipe.repository.url == "https://bitbucket.org/real-org/real-repo"
 
@@ -2147,10 +2148,10 @@ class TestJenkinsPipelineScraper:
         assert len(pipelines) == 1
         pipe = pipelines[0]
         assert pipe.pipeline_type == PipelineType.SCRIPTED
-        assert pipe.project == "naturapay"
+        assert pipe.project == ""
         assert pipe.branch == "main"
         assert pipe.repository is not None
-        assert pipe.repository.project == "naturapay"
+        assert pipe.repository.project is None
         assert pipe.repository.name == "cicd"
         assert pipe.repository.url == "git@ssh.bitbucket.org:naturapay/cicd.git"
 
@@ -2238,6 +2239,86 @@ class TestJenkinsPipelineScraper:
         assert pipe.repository.project == "CORE"
         assert pipe.repository.name == "app"
         assert pipe.repository.url == "http://svn.example.com/svn/CORE/app/trunk"
+
+    def test_given_bitbucket_cloud_urls_when_parsing_scm_url_then_returns_none_project_and_repo(
+        self,
+    ) -> None:
+        """Verify Bitbucket Cloud URLs do not treat the workspace slug as a Bitbucket project."""
+        urls = [
+            (
+                "git@ssh.bitbucket.org:my-workspace/terraform-module-sqs-amz.git",
+                "terraform-module-sqs-amz",
+            ),
+            ("git@bitbucket.org:my-workspace/billing-api.git", "billing-api"),
+            ("https://bitbucket.org/my-workspace/billing-api.git", "billing-api"),
+            (
+                "ssh://git@altssh.bitbucket.org:443/my-workspace/orders-svc.git",
+                "orders-svc",
+            ),
+        ]
+        for url, expected_repo in urls:
+            proj, repo = JenkinsPipelineScraper.parse_scm_url(url)
+            assert proj is None, f"Expected None project for {url}, got {proj!r}"
+            assert repo == expected_repo
+
+    def test_given_bitbucket_cloud_job_in_jenkins_folder_when_scraping_then_leaves_project_blank_without_folder_fallback(
+        self,
+    ) -> None:
+        """Verify Bitbucket Cloud job inside a Jenkins folder keeps project blank instead of using workspace or folder."""
+        job_url = (
+            "http://jenkins:8080/job/Terraform-Modules/job/terraform-module-sqs-amz/"
+        )
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "Terraform-Modules",
+                            "url": "http://jenkins:8080/job/Terraform-Modules/",
+                            "_class": "com.cloudbees.hudson.plugins.folder.Folder",
+                        }
+                    ]
+                },
+                "Terraform-Modules": {
+                    "jobs": [
+                        {
+                            "name": "terraform-module-sqs-amz",
+                            "url": job_url,
+                            "_class": "org.jenkinsci.plugins.workflow.job.WorkflowJob",
+                        }
+                    ]
+                },
+            },
+            config_xmls={
+                job_url: """<flow-definition>
+  <definition class="org.jenkinsci.plugins.workflow.cps.CpsScmFlowDefinition">
+    <scm class="hudson.plugins.git.GitSCM">
+      <userRemoteConfigs>
+        <hudson.plugins.git.UserRemoteConfig>
+          <url>git@ssh.bitbucket.org:my-workspace/terraform-module-sqs-amz.git</url>
+        </hudson.plugins.git.UserRemoteConfig>
+      </userRemoteConfigs>
+    </scm>
+    <scriptPath>Jenkinsfile</scriptPath>
+  </definition>
+</flow-definition>"""
+            },
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.full_path == "Terraform-Modules/terraform-module-sqs-amz"
+        assert pipe.project == ""
+        assert pipe.repository is not None
+        assert pipe.repository.project is None
+        assert pipe.repository.name == "terraform-module-sqs-amz"
+        assert (
+            pipe.repository.url
+            == "git@ssh.bitbucket.org:my-workspace/terraform-module-sqs-amz.git"
+        )
 
 
 class TestJenkinsScraperProvider:

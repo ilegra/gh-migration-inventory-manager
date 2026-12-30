@@ -385,3 +385,33 @@ def test_given_standalone_pipeline_without_folder_when_converting_then_produces_
     assert record.project == ""
     assert record.repository == ""
     assert record.repository_association == ""
+
+
+def test_given_folder_pipeline_with_repo_and_blank_project_when_converting_then_keeps_project_blank() -> (
+    None
+):
+    """Test folder-nested pipeline with linked repo and blank project does not use Jenkins folder as project."""
+    converter = PipelineConverter()
+    pipeline = Pipeline(
+        name="terraform-module-sqs-amz",
+        platform="jenkins",
+        full_path="Terraform-Modules/terraform-module-sqs-amz",
+        url="http://jenkins/job/Terraform-Modules/job/terraform-module-sqs-amz",
+        project="",
+        repository=Repository(
+            name="terraform-module-sqs-amz",
+            project=None,
+            url="git@ssh.bitbucket.org:my-workspace/terraform-module-sqs-amz.git",
+        ),
+    )
+
+    record = converter.to_pipeline_record(pipeline)
+
+    assert record.workflow_id == "Terraform-Modules/terraform-module-sqs-amz"
+    assert record.project == ""
+    assert record.repository == "terraform-module-sqs-amz"
+    assert record.repository_association == "terraform-module-sqs-amz"
+    assert (
+        record.repository_url
+        == "git@ssh.bitbucket.org:my-workspace/terraform-module-sqs-amz.git"
+    )

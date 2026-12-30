@@ -315,6 +315,35 @@ def _extract_svn_branch(url: str) -> str:
     return match.group(1) if match else "trunk"
 
 
+def _is_bitbucket_cloud_host(host: str) -> bool:
+    """Return True if host belongs to Bitbucket Cloud (bitbucket.org)."""
+    clean_host = host.strip().lower()
+    return clean_host == "bitbucket.org" or clean_host.endswith(".bitbucket.org")
+
+
+def _is_bitbucket_cloud_url(url: str) -> bool:
+    """Return True if the SCM or server URL points to Bitbucket Cloud."""
+    clean_url = str(url or "").strip()
+    if not clean_url:
+        return False
+    host = ""
+    if not clean_url.startswith(_NON_SCP_SCHEMES):
+        scp_match = _SCP_URL_PATTERN.match(clean_url)
+        if scp_match:
+            host = scp_match.group(1)
+        else:
+            try:
+                host = urllib.parse.urlsplit(clean_url).hostname or ""
+            except ValueError:
+                return False
+    else:
+        try:
+            host = urllib.parse.urlsplit(clean_url).hostname or ""
+        except ValueError:
+            return False
+    return _is_bitbucket_cloud_host(host)
+
+
 _SOURCE_XML_FIELDS = (
     "serverUrl",
     "repoOwner",
@@ -566,6 +595,9 @@ class JenkinsPipelineScraper(PipelineScraper):
             project_slug = "/".join(segments[:-1])
             return project_slug, repo_slug
 
+        if _is_bitbucket_cloud_host(host):
+            return None, repo_slug
+
         project_slug = segments[-2]
         return project_slug, repo_slug
 
@@ -622,23 +654,27 @@ class JenkinsPipelineScraper(PipelineScraper):
                 or source.get("remoteBase")
             )
             clean_remote = str(remote).strip() if remote else ""
+            server_url = str(source.get("serverUrl") or "").strip().rstrip("/")
+            is_bb_cloud = _is_bitbucket_cloud_url(
+                clean_remote
+            ) or _is_bitbucket_cloud_url(server_url)
 
-            raw_proj = source.get("projectKey") or source.get("repoOwner")
-            project = str(raw_proj).strip() if raw_proj else None
+            raw_project_key = source.get("projectKey")
+            raw_proj = raw_project_key or source.get("repoOwner")
+            raw_owner = str(raw_proj).strip() if raw_proj else None
+            project = None if (is_bb_cloud and not raw_project_key) else raw_owner
             raw_repo = source.get("repositorySlug") or source.get("repository")
             repo_name = str(raw_repo or "").strip()
 
             if clean_remote and (not project or not repo_name):
                 parsed_proj, parsed_repo = self.parse_scm_url(clean_remote)
-                if not project:
+                if not project and not is_bb_cloud:
                     project = parsed_proj
                 if not repo_name:
                     repo_name = parsed_repo
 
-            if not clean_remote and project and repo_name:
-                server_url = str(source.get("serverUrl") or "").strip().rstrip("/")
-                if server_url:
-                    clean_remote = f"{server_url}/{project}/{repo_name}"
+            if not clean_remote and raw_owner and repo_name and server_url:
+                clean_remote = f"{server_url}/{raw_owner}/{repo_name}"
 
             if repo_name:
                 repo = Repository(
@@ -956,7 +992,7 @@ class JenkinsPipelineScraper(PipelineScraper):
                 if repository is not None
                 else ""
             )
-            if not project and "/" in full_path:
+            if not project and repository is None and "/" in full_path:
                 project = full_path.split("/", 1)[0].strip()
 
             pipe = Pipeline(

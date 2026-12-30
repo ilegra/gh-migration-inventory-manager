@@ -1038,6 +1038,13 @@ class PipelineInventory(_CacheableInventoryMixin):
                 matched.append(p)
             elif (p.repository_association or "").strip().lower() in pipe_assoc_targets:
                 matched.append(p)
+        if not matched:
+            logger.warning(
+                "No workflows found in '%s' tab for repository '%s/%s'",
+                self.sheet_name,
+                project_slug,
+                repo_slug,
+            )
         return matched
 
     def compute_diff(self, records: list[PipelineRecord]) -> Any:

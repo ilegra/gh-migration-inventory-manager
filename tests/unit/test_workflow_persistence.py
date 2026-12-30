@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
@@ -528,3 +529,65 @@ def test_given_pipeline_inventory_when_querying_collections_then_filters_properl
         inv.get_pipelines_for_repository("", "repo-1")
     with pytest.raises(ValueError, match="Repository slug cannot be empty"):
         inv.get_pipelines_for_repository("proj-a", "")
+
+
+def test_given_workflow_with_blank_project_when_getting_pipelines_for_repository_then_matches_by_repo_slug(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test repopulated Bitbucket Cloud workflow with blank project matches by repo slug without warning."""
+    mock_sheet = MagicMock(spec=Spreadsheet)
+    row = Row(
+        data={
+            "workflow_id": "Terraform-Modules/terraform-module-sqs-amz",
+            "platform": "jenkins",
+            "project": "",
+            "repository": "terraform-module-sqs-amz",
+            "repository_association": "terraform-module-sqs-amz",
+            "repository_url": "git@ssh.bitbucket.org:my-workspace/terraform-module-sqs-amz.git",
+        },
+        row_index=2,
+    )
+    mock_sheet.get_all_rows.return_value = [row]
+
+    inv = PipelineInventory(spreadsheet=mock_sheet)
+
+    with caplog.at_level(logging.WARNING):
+        matched = inv.get_pipelines_for_repository(
+            "terraform-project", "terraform-module-sqs-amz"
+        )
+
+    assert len(matched) == 1
+    assert matched[0].workflow_id == "Terraform-Modules/terraform-module-sqs-amz"
+    assert matched[0].project == ""
+    assert matched[0].repository == "terraform-module-sqs-amz"
+    assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+
+def test_given_no_matching_workflows_when_getting_pipelines_for_repository_then_returns_empty_and_logs_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test empty lookup in get_pipelines_for_repository logs a WARNING with project and repo context."""
+    mock_sheet = MagicMock(spec=Spreadsheet)
+    mock_sheet.get_all_rows.return_value = [
+        Row(
+            data={
+                "workflow_id": "other/job",
+                "project": "other-project",
+                "repository": "other-repo",
+            },
+            row_index=2,
+        )
+    ]
+
+    inv = PipelineInventory(spreadsheet=mock_sheet)
+
+    with caplog.at_level(logging.WARNING):
+        matched = inv.get_pipelines_for_repository(
+            "terraform-project", "terraform-module-sqs-amz"
+        )
+
+    assert matched == []
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert "terraform-project/terraform-module-sqs-amz" in warnings[0]
+    assert "Workflows" in warnings[0]
