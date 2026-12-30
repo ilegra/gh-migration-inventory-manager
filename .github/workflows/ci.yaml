@@ -144,6 +144,74 @@ jobs:
         if: always()
         run: rm -f gcp-key.json
 
+  acceptance-tests:
+    name: Live Acceptance Tests
+    needs: [filter]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.base.ref == 'main' &&
+      needs.filter.outputs.code == 'true' &&
+      github.event.pull_request.head.repo.fork == false
+    environment: copilot
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Poetry
+        run: curl -sSL https://install.python-poetry.org | python3 -
+
+      - name: Configure Poetry Path
+        run: echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Install dependencies
+        run: poetry install --with dev
+
+      - name: Validate Acceptance Prerequisites & Set up GCP Credentials
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          ACCEPTANCE_TEMPLATE_SPREADSHEET_ID: ${{ secrets.ACCEPTANCE_TEMPLATE_SPREADSHEET_ID || vars.ACCEPTANCE_TEMPLATE_SPREADSHEET_ID }}
+          ACCEPTANCE_SHARED_DRIVE_ID: ${{ secrets.ACCEPTANCE_SHARED_DRIVE_ID || vars.ACCEPTANCE_SHARED_DRIVE_ID }}
+        run: |
+          set -euo pipefail
+          : "${GCP_SA_KEY:?GCP_SA_KEY is required for live acceptance tests}"
+          : "${ACCEPTANCE_TEMPLATE_SPREADSHEET_ID:?ACCEPTANCE_TEMPLATE_SPREADSHEET_ID is required for live acceptance tests}"
+          : "${ACCEPTANCE_SHARED_DRIVE_ID:?ACCEPTANCE_SHARED_DRIVE_ID is required for live acceptance tests}"
+          printf '%s' "$GCP_SA_KEY" > gcp-key.json
+          python3 -c 'import json; from pathlib import Path; key = json.loads(Path("gcp-key.json").read_text(encoding="utf-8")); assert isinstance(key, dict) and key.get("type") == "service_account"'
+
+      - name: Execute Live Acceptance Tests & Verify Green State
+        env:
+          ACCEPTANCE_TEMPLATE_SPREADSHEET_ID: ${{ secrets.ACCEPTANCE_TEMPLATE_SPREADSHEET_ID || vars.ACCEPTANCE_TEMPLATE_SPREADSHEET_ID }}
+          ACCEPTANCE_SHARED_DRIVE_ID: ${{ secrets.ACCEPTANCE_SHARED_DRIVE_ID || vars.ACCEPTANCE_SHARED_DRIVE_ID }}
+        run: |
+          set -euo pipefail
+          pytest_status=0
+          poetry run pytest -m acceptance tests/acceptance -v --junitxml=/tmp/acceptance.xml || pytest_status=$?
+
+          verify_status=0
+          python3 -m scripts.implementation.verify_green_state \
+            --junit-xml /tmp/acceptance.xml \
+            --markdown-out /tmp/acceptance-report.md || verify_status=$?
+          if [ -f /tmp/acceptance-report.md ]; then
+            cat /tmp/acceptance-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ "$pytest_status" -ne 0 ]; then
+            exit "$pytest_status"
+          fi
+          exit "$verify_status"
+
+      - name: Clean up GCP Credentials
+        if: always()
+        run: rm -f gcp-key.json
+
   security-gitleaks:
     name: Security - Gitleaks Secret Scan
     needs: [filter]
@@ -236,13 +304,17 @@ jobs:
 
   ci-gate:
     name: CI Quality & Security Gate Summary
-    needs: [filter, lint-and-format, unit-tests, integration-tests, security-gitleaks, security-sast, security-codeql]
+    needs: [filter, lint-and-format, unit-tests, integration-tests, acceptance-tests, security-gitleaks, security-sast, security-codeql]
     if: always()
     runs-on: ubuntu-26.04
     steps:
       - name: Evaluate Gates
         run: |
           echo "Checking gate results..."
+          if [ "${{ needs.filter.result }}" != "success" ]; then
+            echo "Code-change filter failed with status: ${{ needs.filter.result }}"
+            exit 1
+          fi
           for RESULT in "${{ needs.lint-and-format.result }}" \
                         "${{ needs.unit-tests.result }}" \
                         "${{ needs.integration-tests.result }}" \
@@ -254,4 +326,18 @@ jobs:
               exit 1
             fi
           done
+
+          ACCEPTANCE_ELIGIBLE="${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && needs.filter.outputs.code == 'true' && github.event.pull_request.head.repo.fork == false }}"
+          ACCEPTANCE_RESULT="${{ needs.acceptance-tests.result }}"
+          if [ "$ACCEPTANCE_ELIGIBLE" = "true" ]; then
+            if [ "$ACCEPTANCE_RESULT" != "success" ]; then
+              echo "Live acceptance gate is required but finished with status: $ACCEPTANCE_RESULT"
+              exit 1
+            fi
+          elif [ "$ACCEPTANCE_RESULT" = "skipped" ]; then
+            echo "Live acceptance tests were not required for this event or PR."
+          else
+            echo "Live acceptance gate unexpectedly ran for an ineligible event with status: $ACCEPTANCE_RESULT"
+            exit 1
+          fi
           echo "All quality and security gates passed successfully!"

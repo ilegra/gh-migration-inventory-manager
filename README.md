@@ -706,7 +706,7 @@ poetry run pytest -m acceptance tests/acceptance -v
 
 ## Automated CI/CD Workflows & Documentation Updates
 
-- **`ci.yaml`**: Runs quality gates (Ruff, Mypy, Bandit, Gitleaks, Unit & Integration tests) on PRs and merges to `main`.
+- **`ci.yaml`**: Runs quality gates (Ruff, Mypy, Bandit, Gitleaks, Unit & Integration tests) on PRs and merges to `main`. For code-changing, non-fork PRs targeting `main`, the CI summary also requires the live acceptance suite to pass. That job uses the `copilot` environment and requires `GCP_SA_KEY`, `ACCEPTANCE_TEMPLATE_SPREADSHEET_ID`, and `ACCEPTANCE_SHARED_DRIVE_ID`; missing prerequisites, pytest failures, invalid/empty reports, test errors, and skipped tests all fail the gate. Fork PRs and non-code changes do not run live acceptance tests, and a skipped job is not reported as passed.
 - **`cd.yaml`**: Automates semantic version bumping, Git tagging, wheel/tarball packaging, and GitHub Release publication.
 - **Agent-Guided Implementation Phase** (`.github/agents/tech-lead.agent.md`, `.github/agents/impl-worker.agent.md`):
   - **Handoff:** When `acceptance-spec-pr.yaml` merges a `copilot/*` PR that closes an open `<!-- acceptance-sub-issue-for: #N -->` sub-issue, it auto-dispatches `implementation-setup.yaml` (manual maintenance/refactor PRs do not trigger it).
