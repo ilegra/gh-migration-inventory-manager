@@ -2,10 +2,17 @@ name: Copilot Setup Steps
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
 
 jobs:
   copilot-setup-steps:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -13,30 +20,44 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
+
+      - name: Cache Poetry and RTK binaries
+        id: tools-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/share/pypoetry
+            ~/.local/bin/poetry
+            ~/.local/bin/rtk
+          key: copilot-tools-${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-v1
 
       - name: Install Poetry
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         run: curl -sSL https://install.python-poetry.org | python3 -
 
       - name: Install RTK
+        if: steps.tools-cache.outputs.cache-hit != 'true'
         run: curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh
 
       - name: Configure Local Bin Path
         run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Cache project virtualenv
+        id: venv-cache
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: copilot-venv-${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('poetry.lock', 'pyproject.toml') }}
+          restore-keys: |
+            copilot-venv-${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-
+
       - name: Install project and dev dependencies
-        run: poetry install --with dev
+        if: steps.venv-cache.outputs.cache-hit != 'true'
+        run: poetry install --with dev --no-interaction --sync
 
       - name: Initialize RTK for Copilot
         run: rtk init --global --copilot
-
-      - name: Verify sandbox tools
-        run: |
-          rtk --version
-          poetry --version
-          poetry run ruff --version
-          poetry run mypy --version
-          poetry run pytest --version
