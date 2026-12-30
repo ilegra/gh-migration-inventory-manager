@@ -198,7 +198,7 @@ class GitHubFakeServer:
                 self._serve("DELETE")
 
             def log_message(self, format: str, *args: object) -> None:
-                del format, args
+                pass
 
             def _serve(self, method: str) -> None:
                 request_body, body_error = self._read_body()
