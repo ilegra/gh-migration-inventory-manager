@@ -21,6 +21,7 @@ def test_given_pull_request_when_acceptance_gate_is_configured_then_limits_live_
     assert "needs.filter.outputs.code == 'true'" in acceptance_job
     assert "github.event.pull_request.head.repo.fork == false" in acceptance_job
     assert "environment: copilot" in acceptance_job
+    assert "permissions:\n      contents: read" in acceptance_job
 
 
 def test_given_live_acceptance_job_when_running_then_checks_prerequisites_report_and_cleanup() -> (
