@@ -173,6 +173,7 @@ class InventoryRecord:
     gh_migratation: datetime | None = None
     origin_deactivation: datetime | None = None
     migration_status: MigrationStatus = MigrationStatus.WAITTING
+    default_branch: str = ""
 
     @property
     def gh_migration(self) -> datetime | None:
@@ -391,62 +392,63 @@ class Inventory(_CacheableInventoryMixin):
 
     _build_credentials = _validate_and_build_credentials
 
-    def _validate_and_build_spreadsheet(self) -> SpreadsheetClient:
-        """Validate spreadsheet configuration and build Spreadsheet instance.
+    def _validate_spreadsheet(self, sheet: SpreadsheetClient | Any) -> None:
+        """Validate spreadsheet ID consistency and remote accessibility.
 
         Raises:
-            ValueError: If spreadsheet configuration is inconsistent, missing, or empty.
+            ValueError: If spreadsheet configuration is inconsistent.
             InventoryNotFoundError: If inventory storage does not exist (HTTP 404).
             InventoryAccessError: If access is denied (HTTP 403) or
                 unauthorized (HTTP 401).
             InventoryError: For general inventory storage errors.
         """
-        with self._lock:
-            if self.spreadsheet is not None:
-                self._propagate_cache_flag()
-                if getattr(self, "_spreadsheet_initialized", False):
-                    return self.spreadsheet
-                if self.spreadsheet_id is not None:
-                    configured_id = getattr(self.spreadsheet, "id", None)
-                    if (
-                        configured_id
-                        and configured_id != str(self.spreadsheet_id).strip()
-                    ):
-                        raise ValueError(
-                            "Inconsistent spreadsheet configuration: "
-                            f"spreadsheet.id '{configured_id}' "
-                            f"does not match spreadsheet_id '{self.spreadsheet_id}'."
-                        )
-                if hasattr(self.spreadsheet, "validate") and callable(
-                    self.spreadsheet.validate
-                ):
-                    self.spreadsheet.validate()
-                self._spreadsheet_initialized = True
-                return self.spreadsheet
-
-            if not self.spreadsheet_id or not str(self.spreadsheet_id).strip():
+        if self.spreadsheet_id is not None:
+            configured_id = getattr(sheet, "id", None)
+            if configured_id and configured_id != str(self.spreadsheet_id).strip():
                 raise ValueError(
-                    "Missing Google Spreadsheet ID. Pass --spreadsheet-id."
+                    "Inconsistent spreadsheet configuration: "
+                    f"spreadsheet.id '{configured_id}' "
+                    f"does not match spreadsheet_id '{self.spreadsheet_id}'."
                 )
-
-            clean_id = str(self.spreadsheet_id).strip()
-            creds = self._validate_and_build_credentials()
-
-            from gh_migration_inventory_manager.google import Spreadsheet
-
-            sheet = Spreadsheet(
-                id=clean_id,
-                credentials=creds,
-                sheet_name=self.sheet_name,
-                use_cache=self.use_cache,
-            )
+        if hasattr(sheet, "validate") and callable(sheet.validate):
             sheet.validate()
-            self.spreadsheet = sheet
-            self._spreadsheet_initialized = True
-            return self.spreadsheet
 
-    _build_spreadsheet = _validate_and_build_spreadsheet
-    _get_spreadsheet = _validate_and_build_spreadsheet
+    def _build_spreadsheet(self) -> SpreadsheetClient:
+        """Build a new Spreadsheet client from spreadsheet_id and credentials.
+
+        Raises:
+            ValueError: If spreadsheet_id or credentials configuration is missing.
+            FileNotFoundError: If the credentials file does not exist.
+        """
+        if not self.spreadsheet_id or not str(self.spreadsheet_id).strip():
+            raise ValueError("Missing Google Spreadsheet ID. Pass --spreadsheet-id.")
+
+        clean_id = str(self.spreadsheet_id).strip()
+        creds = self._validate_and_build_credentials()
+
+        from gh_migration_inventory_manager.google import Spreadsheet
+
+        return Spreadsheet(
+            id=clean_id,
+            credentials=creds,
+            sheet_name=self.sheet_name,
+            use_cache=self.use_cache,
+        )
+
+    def _get_spreadsheet(self) -> SpreadsheetClient:
+        """Return a validated, tab-provisioned Spreadsheet client."""
+        with self._lock:
+            if self.spreadsheet is None:
+                self.spreadsheet = self._build_spreadsheet()
+            self._propagate_cache_flag()
+            if not getattr(self, "_spreadsheet_initialized", False):
+                self._validate_spreadsheet(self.spreadsheet)
+                if hasattr(self.spreadsheet, "ensure_sheet") and callable(
+                    self.spreadsheet.ensure_sheet
+                ):
+                    self.spreadsheet.ensure_sheet(self.sheet_name)
+                self._spreadsheet_initialized = True
+            return self.spreadsheet
 
     @staticmethod
     def _from_sheet_label(label: str) -> MigrationStatus:
@@ -462,7 +464,7 @@ class Inventory(_CacheableInventoryMixin):
         """Find a row matching repository name and optional project."""
         sheet = self.spreadsheet
         if sheet is None:
-            sheet = self._validate_and_build_spreadsheet()
+            sheet = self._get_spreadsheet()
         clean_name = name.strip() if isinstance(name, str) else ""
         if not clean_name:
             raise ValueError("Repository name cannot be empty.")
@@ -534,7 +536,7 @@ class Inventory(_CacheableInventoryMixin):
             sheet = (
                 self.spreadsheet
                 if self.spreadsheet is not None
-                else self._validate_and_build_spreadsheet()
+                else self._get_spreadsheet()
             )
             saved_row = (
                 sheet.update_row(row) if row_index is not None else sheet.add(row)
@@ -576,8 +578,9 @@ class Inventory(_CacheableInventoryMixin):
         """Register or synchronize an InventoryRecord in the inventory.
 
         If the repository is already recorded, its migration status and dates
-        are strictly preserved, while metadata (project, stack, last_commit)
-        are updated if modified. If it does not exist, a new record is added.
+        are strictly preserved, while metadata (project, stack, last_commit,
+        default_branch) are updated if modified. If it does not exist, a new
+        record is added.
         """
         from gh_migration_inventory_manager.google import RowConverter
 
@@ -587,6 +590,8 @@ class Inventory(_CacheableInventoryMixin):
         clean_name = (record.name or "").strip()
         if not clean_name:
             raise ValueError("Repository name cannot be empty.")
+
+        clean_branch = (record.default_branch or "").strip()
 
         with self._write_lock():
             target_row = self._find_row(clean_name, record.project or None)
@@ -606,6 +611,9 @@ class Inventory(_CacheableInventoryMixin):
                 ):
                     existing.last_commit = record.last_commit
                     changed = True
+                if clean_branch and existing.default_branch != clean_branch:
+                    existing.default_branch = clean_branch
+                    changed = True
 
                 if changed:
                     row = RowConverter.from_inventory_record(
@@ -614,7 +622,7 @@ class Inventory(_CacheableInventoryMixin):
                     sheet = (
                         self.spreadsheet
                         if self.spreadsheet is not None
-                        else self._validate_and_build_spreadsheet()
+                        else self._get_spreadsheet()
                     )
                     saved_row = sheet.update_row(row)
                     return RowConverter.to_inventory_record(saved_row)
@@ -627,13 +635,14 @@ class Inventory(_CacheableInventoryMixin):
                 stack=record.stack or "",
                 last_commit=record.last_commit,
                 migration_status=valid_status,
+                default_branch=clean_branch,
             )
             self._apply_status_timestamps(new_record, valid_status)
             row = RowConverter.from_inventory_record(new_record)
             sheet = (
                 self.spreadsheet
                 if self.spreadsheet is not None
-                else self._validate_and_build_spreadsheet()
+                else self._get_spreadsheet()
             )
             saved_row = sheet.add(row)
             return RowConverter.to_inventory_record(saved_row)
@@ -646,7 +655,7 @@ class Inventory(_CacheableInventoryMixin):
         """Compute additions, updates, and unchanged repository records."""
         if records is None:
             raise ValueError("Records collection cannot be None.")
-        sheet = self._validate_and_build_spreadsheet()
+        sheet = self._get_spreadsheet()
         raw_rows = (
             sheet.get_all_rows()
             if hasattr(sheet, "get_all_rows") and callable(sheet.get_all_rows)
@@ -663,7 +672,7 @@ class Inventory(_CacheableInventoryMixin):
         """Synchronize an iterable of InventoryRecord instances into the inventory."""
         if records is None:
             raise ValueError("Records collection cannot be None.")
-        sheet = self._validate_and_build_spreadsheet()
+        sheet = self._get_spreadsheet()
         records_list = list(records)
         if not records_list:
             return []
@@ -729,12 +738,14 @@ class Inventory(_CacheableInventoryMixin):
         stack: str | None = None,
         last_commit: datetime | None = None,
         initial_status: MigrationStatus | str = MigrationStatus.WAITTING,
+        default_branch: str | None = None,
     ) -> InventoryRecord:
         """Register or synchronize a repository in the inventory.
 
         If the repository is already recorded, its migration status and dates
-        are strictly preserved, while metadata (last_commit, stack) are updated.
-        If it does not exist, a new record is created with initial_status.
+        are strictly preserved, while metadata (last_commit, stack,
+        default_branch) are updated. If it does not exist, a new record is
+        created with initial_status.
 
         Supports primitive arguments, an InventoryRecord, or a Repository instance.
         """
@@ -746,6 +757,8 @@ class Inventory(_CacheableInventoryMixin):
                 record.stack = stack
             if last_commit is not None:
                 record.last_commit = last_commit
+            if default_branch is not None:
+                record.default_branch = default_branch.strip()
             return self.register_record(record)
 
         if not isinstance(name, str) and hasattr(name, "name"):
@@ -758,6 +771,8 @@ class Inventory(_CacheableInventoryMixin):
                 record.stack = stack
             if last_commit is not None:
                 record.last_commit = last_commit
+            if default_branch is not None:
+                record.default_branch = default_branch.strip()
             return self.register_record(record)
 
         clean_name = str(name).strip() if name is not None else ""
@@ -768,6 +783,7 @@ class Inventory(_CacheableInventoryMixin):
             stack=stack or "",
             last_commit=last_commit,
             migration_status=valid_status,
+            default_branch=(default_branch or "").strip(),
         )
         return self.register_record(record)
 

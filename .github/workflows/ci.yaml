@@ -35,8 +35,6 @@ jobs:
               - 'pyproject.toml'
               - 'poetry.lock'
               - 'poetry.toml'
-              - '.pre-commit-config.yaml'
-              - '.gitleaks.toml'
               - '.github/workflows/ci.yaml'
             non_intent:
               - '**'
@@ -52,10 +50,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Install Poetry
         run: curl -sSL https://install.python-poetry.org | python3 -
@@ -63,7 +61,15 @@ jobs:
       - name: Configure Poetry Path
         run: echo "$HOME/.local/bin" >> $GITHUB_PATH
 
+      - name: Cache Poetry virtualenv
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: ${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('pyproject.toml', 'poetry.lock', 'poetry.toml') }}
+
       - name: Install dependencies
+        if: steps.cache-venv.outputs.cache-hit != 'true'
         run: poetry install --with dev
 
       - name: Run Ruff (Lint)
@@ -85,10 +91,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Install Poetry
         run: curl -sSL https://install.python-poetry.org | python3 -
@@ -96,7 +102,15 @@ jobs:
       - name: Configure Poetry Path
         run: echo "$HOME/.local/bin" >> $GITHUB_PATH
 
+      - name: Cache Poetry virtualenv
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: ${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('pyproject.toml', 'poetry.lock', 'poetry.toml') }}
+
       - name: Install dependencies
+        if: steps.cache-venv.outputs.cache-hit != 'true'
         run: poetry install --with dev
 
       - name: Run Unit Tests
@@ -115,10 +129,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Install Poetry
         run: curl -sSL https://install.python-poetry.org | python3 -
@@ -126,7 +140,15 @@ jobs:
       - name: Configure Poetry Path
         run: echo "$HOME/.local/bin" >> $GITHUB_PATH
 
+      - name: Cache Poetry virtualenv
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: ${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('pyproject.toml', 'poetry.lock', 'poetry.toml') }}
+
       - name: Install dependencies
+        if: steps.cache-venv.outputs.cache-hit != 'true'
         run: poetry install --with dev
 
       - name: Set up GCP Credentials from Secret
@@ -138,7 +160,72 @@ jobs:
           fi
 
       - name: Run Integration Tests
+        env:
+          GCP_KEY_PATH: gcp-key.json
         run: poetry run pytest tests/integration -v
+
+      - name: Clean up GCP Credentials
+        if: always()
+        run: rm -f gcp-key.json
+
+  acceptance-tests:
+    name: Acceptance Tests
+    needs: [filter]
+    if: needs.filter.outputs.code == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        id: setup-python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Poetry
+        run: curl -sSL https://install.python-poetry.org | python3 -
+
+      - name: Configure Poetry Path
+        run: echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Cache Poetry virtualenv
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: ${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('pyproject.toml', 'poetry.lock', 'poetry.toml') }}
+
+      - name: Install dependencies
+        if: steps.cache-venv.outputs.cache-hit != 'true'
+        run: poetry install --with dev
+
+      - name: Set up GCP Credentials from Secret
+        env:
+          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          if [ -n "$GCP_SA_KEY" ]; then
+            echo "$GCP_SA_KEY" > gcp-key.json
+          fi
+
+      - name: Run Acceptance Tests
+        env:
+          GCP_KEY_PATH: gcp-key.json
+          ACCEPTANCE_TEMPLATE_SPREADSHEET_ID: ${{ secrets.ACCEPTANCE_TEMPLATE_SPREADSHEET_ID || vars.ACCEPTANCE_TEMPLATE_SPREADSHEET_ID }}
+          ACCEPTANCE_SHARED_DRIVE_ID: ${{ secrets.ACCEPTANCE_SHARED_DRIVE_ID || vars.ACCEPTANCE_SHARED_DRIVE_ID }}
+        run: |
+          set +e
+          poetry run pytest -m acceptance tests/acceptance -v --junitxml=/tmp/acceptance-results.xml
+          set -e
+
+          STATUS=0
+          poetry run python -m scripts.implementation.verify_green_state \
+            --junit-xml /tmp/acceptance-results.xml \
+            --markdown-out /tmp/acceptance-report.md || STATUS=$?
+          if [ -f /tmp/acceptance-report.md ]; then
+            cat /tmp/acceptance-report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $STATUS
 
       - name: Clean up GCP Credentials
         if: always()
@@ -155,30 +242,23 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Run Gitleaks (Pull Request Delta)
-        if: github.event_name == 'pull_request'
+      - name: Run Gitleaks
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            LOG_OPTS="${PR_BASE_SHA}...${PR_HEAD_SHA}"
+          else
+            LOG_OPTS="--all"
+          fi
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
             ghcr.io/gitleaks/gitleaks:latest \
             detect \
             --source=/workspace \
-            --log-opts="${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" \
-            --config=/workspace/.gitleaks.toml \
-            --verbose \
-            --redact
-
-      - name: Run Gitleaks (Full Repository History)
-        if: github.event_name != 'pull_request'
-        run: |
-          docker run --rm \
-            -v "$GITHUB_WORKSPACE:/workspace" \
-            -w /workspace \
-            ghcr.io/gitleaks/gitleaks:latest \
-            detect \
-            --source=/workspace \
-            --log-opts="--all" \
+            --log-opts="$LOG_OPTS" \
             --config=/workspace/.gitleaks.toml \
             --verbose \
             --redact
@@ -193,10 +273,10 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up Python
+        id: setup-python
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
 
       - name: Install Poetry
         run: curl -sSL https://install.python-poetry.org | python3 -
@@ -204,7 +284,15 @@ jobs:
       - name: Configure Poetry Path
         run: echo "$HOME/.local/bin" >> $GITHUB_PATH
 
+      - name: Cache Poetry virtualenv
+        id: cache-venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: ${{ runner.os }}-py${{ steps.setup-python.outputs.python-version }}-${{ hashFiles('pyproject.toml', 'poetry.lock', 'poetry.toml') }}
+
       - name: Install dependencies
+        if: steps.cache-venv.outputs.cache-hit != 'true'
         run: poetry install --with dev
 
       - name: Run Bandit
@@ -236,7 +324,7 @@ jobs:
 
   ci-gate:
     name: CI Quality & Security Gate Summary
-    needs: [filter, lint-and-format, unit-tests, integration-tests, security-gitleaks, security-sast, security-codeql]
+    needs: [filter, lint-and-format, unit-tests, integration-tests, acceptance-tests, security-gitleaks, security-sast, security-codeql]
     if: always()
     runs-on: ubuntu-26.04
     steps:
@@ -246,6 +334,7 @@ jobs:
           for RESULT in "${{ needs.lint-and-format.result }}" \
                         "${{ needs.unit-tests.result }}" \
                         "${{ needs.integration-tests.result }}" \
+                        "${{ needs.acceptance-tests.result }}" \
                         "${{ needs.security-gitleaks.result }}" \
                         "${{ needs.security-sast.result }}" \
                         "${{ needs.security-codeql.result }}"; do

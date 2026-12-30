@@ -91,6 +91,10 @@ class RepositoryConverter:
             stack = ""
 
         last_commit = getattr(repository, "last_commit", None)
+        raw_default_branch = getattr(repository, "default_branch", None)
+        default_branch = (
+            str(raw_default_branch).strip() if raw_default_branch is not None else ""
+        )
         valid_status = self._validate_status(initial_status)
 
         record = InventoryRecord(
@@ -99,6 +103,7 @@ class RepositoryConverter:
             stack=stack,
             last_commit=last_commit,
             migration_status=valid_status,
+            default_branch=default_branch,
         )
         self._apply_status_timestamps(record, valid_status)
         return record

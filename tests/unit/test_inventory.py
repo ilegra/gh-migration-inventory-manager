@@ -1087,3 +1087,67 @@ def test_given_shared_cached_inventory_when_updating_concurrently_then_no_duplic
     assert mock_values.get.call_count == 1
     assert mock_values.append.call_count == 1
     assert mock_values.update.call_count == 5
+
+
+def test_given_repository_with_default_branch_when_registering_and_updating_then_persists_and_updates_branch() -> (
+    None
+):
+    """Verify register_repository and register_record persist and update default_branch."""
+    mock_sheet = MagicMock()
+    mock_sheet.find_by.return_value = []
+    mock_sheet.add.side_effect = lambda row: row
+
+    inv = Inventory(spreadsheet=mock_sheet)
+    created = inv.register_repository(
+        "payments-api",
+        project="FIN",
+        stack="Python",
+        default_branch="develop",
+    )
+    assert created.default_branch == "develop"
+
+    existing_row = RowConverter.from_inventory_record(created, row_index=2)
+    mock_sheet.find_by.return_value = [existing_row]
+    mock_sheet.update_row.side_effect = lambda row: row
+
+    updated = inv.register_record(
+        InventoryRecord(name="payments-api", project="FIN", default_branch="main")
+    )
+    assert updated.default_branch == "main"
+    mock_sheet.update_row.assert_called_once()
+
+
+def test_given_repository_without_default_branch_when_registering_then_default_branch_is_blank() -> (
+    None
+):
+    """Verify registering a repository without a default branch stores empty string."""
+    mock_sheet = MagicMock()
+    mock_sheet.find_by.return_value = []
+    mock_sheet.add.side_effect = lambda row: row
+
+    inv = Inventory(spreadsheet=mock_sheet)
+    created = inv.register_repository("empty-repo", project="CORE")
+
+    assert created.default_branch == ""
+
+
+def test_given_inventory_with_injected_spreadsheet_when_syncing_records_then_validates_and_ensures_sheet() -> (
+    None
+):
+    """Verify Inventory initializes spreadsheet by validating and ensuring the target tab."""
+    mock_sheet = MagicMock()
+    mock_sheet.id = "sheet-123"
+    mock_sheet.get_all_rows.return_value = []
+    mock_sheet.batch_add.return_value = []
+
+    inv = Inventory(
+        spreadsheet=mock_sheet,
+        spreadsheet_id="sheet-123",
+        sheet_name="Inventario",
+    )
+    inv.sync_records(
+        [InventoryRecord(name="repo-1", project="CORE", default_branch="main")]
+    )
+
+    mock_sheet.validate.assert_called_once()
+    mock_sheet.ensure_sheet.assert_called_once_with("Inventario")
