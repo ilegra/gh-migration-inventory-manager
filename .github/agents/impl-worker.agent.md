@@ -48,7 +48,6 @@ Do **not** stop at writing production code:
 ## Strict Write, Secret & Git Boundaries
 
 - **Worktree & File Scope:** Edit **only** your task's declared `allowed_files` inside `.worktrees/<task-id>`.
-- **Hard Forbidden Paths:** Never modify `tests/acceptance/**`, `.intent/**`, `.github/**`, `AGENTS.md`, `pyproject.toml`, `poetry.lock`, or `README.md`.
 - **No Secrets & No GitHub Access:** Never request, read, or log `GCP_SA_KEY`, tokens, or credentials. Never push to remote or update GitHub Issues/PRs.
 
 ---
