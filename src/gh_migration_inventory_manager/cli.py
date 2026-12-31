@@ -26,6 +26,7 @@ from gh_migration_inventory_manager.inventory import (
     PipelineInventory,
     PolicyInventory,
     TeamInventory,
+    resolve_pipeline_projects,
 )
 from gh_migration_inventory_manager.scrap import (
     ScraperAuthenticationError,
@@ -34,6 +35,52 @@ from gh_migration_inventory_manager.scrap import (
     ScraperRegistry,
     default_scraper_registry,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _load_inventory_repositories(
+    args: argparse.Namespace,
+    *,
+    inventory: Inventory | None,
+    pipeline_inventory: Any,
+    spreadsheet: Any,
+) -> list[Any]:
+    if (
+        inventory is not None
+        and pipeline_inventory is not None
+        and inventory is not pipeline_inventory
+        and hasattr(inventory, "get_all_repositories")
+    ):
+        return list(inventory.get_all_repositories())
+
+    spreadsheet_id = getattr(args, "spreadsheet_id", None)
+    credentials_path = getattr(args, "credentials_path", None)
+    if spreadsheet_id and credentials_path:
+        repo_inv = Inventory(
+            spreadsheet_id=spreadsheet_id,
+            credentials_path=credentials_path,
+            sheet_name="Inventario",
+        )
+        return list(repo_inv.get_all_repositories())
+
+    if (
+        spreadsheet is not None
+        and getattr(spreadsheet, "id", None)
+        and getattr(spreadsheet, "credentials", None)
+    ):
+        repo_inv = Inventory(
+            spreadsheet_id=spreadsheet.id,
+            credentials=spreadsheet.credentials,
+            sheet_name="Inventario",
+        )
+        return list(repo_inv.get_all_repositories())
+
+    logger.debug(
+        "Skipping Inventario lookup for pipeline project resolution: "
+        "no Inventario backend configured."
+    )
+    return []
 
 
 def build_parser(
@@ -186,6 +233,13 @@ def run_cli(
             records = active_converter.to_pipeline_records(
                 items, initial_status=initial_status
             )
+            repo_records = _load_inventory_repositories(
+                args,
+                inventory=inventory,
+                pipeline_inventory=pipeline_inventory,
+                spreadsheet=spreadsheet,
+            )
+            records = resolve_pipeline_projects(records, repo_records)
             inv_cls = PipelineInventory
             injected_inv = (
                 pipeline_inventory if pipeline_inventory is not None else inventory

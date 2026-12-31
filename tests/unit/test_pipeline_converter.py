@@ -306,7 +306,7 @@ def test_given_pipeline_with_repository_only_when_converting_then_uses_repositor
     assert record.repository_association == "legacy-tool"
 
 
-def test_given_standalone_pipeline_when_converting_then_infers_project_and_repo_from_path() -> (
+def test_given_standalone_pipeline_in_folder_when_converting_then_leaves_project_and_repo_empty() -> (
     None
 ):
     converter = PipelineConverter()
@@ -320,9 +320,9 @@ def test_given_standalone_pipeline_when_converting_then_infers_project_and_repo_
 
     record = converter.to_pipeline_record(pipeline)
 
-    assert record.project == "ops"
-    assert record.repository == "nightly-backup"
-    assert record.repository_association == "ops/nightly-backup"
+    assert record.project == ""
+    assert record.repository == ""
+    assert record.repository_association == ""
 
 
 def test_given_standalone_pipeline_without_folder_when_converting_then_produces_empty_project_and_repo() -> (
