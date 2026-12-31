@@ -558,3 +558,230 @@ class TestMultiTabWorkflowSpreadsheet:
 
         assert len(results) == 1
         assert results[0].data["repository"] == "repo-1"
+
+
+class TestResolvePipelineProjects:
+    """Unit tests for resolve_pipeline_projects."""
+
+    def test_given_unambiguous_inventario_match_when_resolving_then_sets_project_and_association(
+        self,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from gh_migration_inventory_manager.inventory import (
+            InventoryRecord,
+            resolve_pipeline_projects,
+        )
+
+        records = [
+            PipelineRecord(
+                workflow_id="Terraform-Modules/terraform-module-sqs-amz",
+                repository="Terraform-Module-SQS-AMZ",
+                repository_association="Terraform-Module-SQS-AMZ",
+                project="",
+            )
+        ]
+        repositories = [
+            InventoryRecord(
+                name="terraform-module-sqs-amz",
+                project="terraform-project",
+            )
+        ]
+
+        with caplog.at_level(logging.WARNING):
+            resolved = resolve_pipeline_projects(records, repositories)
+
+        assert len(resolved) == 1
+        assert resolved[0].project == "terraform-project"
+        assert (
+            resolved[0].repository_association
+            == "terraform-project/Terraform-Module-SQS-AMZ"
+        )
+        assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+    def test_given_prepopulated_project_when_resolving_then_always_uses_inventario_value(
+        self,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from gh_migration_inventory_manager.inventory import (
+            InventoryRecord,
+            resolve_pipeline_projects,
+        )
+
+        records = [
+            PipelineRecord(
+                workflow_id="job-matched",
+                repository="billing-api",
+                repository_association="old-slug/billing-api",
+                project="old-slug",
+            ),
+            PipelineRecord(
+                workflow_id="job-missing",
+                repository="orphan-repo",
+                repository_association="stale-proj/orphan-repo",
+                project="stale-proj",
+            ),
+        ]
+        repositories = [
+            InventoryRecord(name="billing-api", project="finance-project"),
+        ]
+
+        with caplog.at_level(logging.WARNING):
+            resolved = resolve_pipeline_projects(records, repositories)
+
+        assert resolved[0].project == "finance-project"
+        assert resolved[0].repository_association == "finance-project/billing-api"
+        assert resolved[1].project == ""
+        assert resolved[1].repository_association == "orphan-repo"
+        warnings = [
+            r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+        ]
+        assert len(warnings) == 1
+        assert "job-missing" in warnings[0]
+        assert "orphan-repo" in warnings[0]
+
+    def test_given_missing_or_blank_project_in_inventario_when_resolving_then_leaves_blank_and_warns(
+        self,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from gh_migration_inventory_manager.inventory import (
+            InventoryRecord,
+            resolve_pipeline_projects,
+        )
+
+        records = [
+            PipelineRecord(
+                workflow_id="Apps/unknown-repo-ci",
+                repository="unknown-repo",
+                repository_association="unknown-repo",
+            ),
+            PipelineRecord(
+                workflow_id="Apps/blank-proj-ci",
+                repository="blank-proj-repo",
+                repository_association="blank-proj-repo",
+            ),
+        ]
+        repositories = [
+            InventoryRecord(name="blank-proj-repo", project=""),
+        ]
+
+        with caplog.at_level(logging.WARNING):
+            resolved = resolve_pipeline_projects(records, repositories)
+
+        assert resolved[0].project == ""
+        assert resolved[0].repository_association == "unknown-repo"
+        assert resolved[1].project == ""
+        assert resolved[1].repository_association == "blank-proj-repo"
+        warnings = [
+            r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+        ]
+        assert len(warnings) == 2
+        assert any(
+            "Apps/unknown-repo-ci" in msg and "unknown-repo" in msg for msg in warnings
+        )
+        assert any(
+            "Apps/blank-proj-ci" in msg and "blank-proj-repo" in msg for msg in warnings
+        )
+
+    def test_given_ambiguous_projects_in_inventario_when_resolving_then_leaves_blank_and_warns(
+        self,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from gh_migration_inventory_manager.inventory import (
+            InventoryRecord,
+            resolve_pipeline_projects,
+        )
+
+        records = [
+            PipelineRecord(
+                workflow_id="Shared/shared-lib-ci",
+                repository="shared-lib",
+                repository_association="shared-lib",
+            )
+        ]
+        repositories = [
+            InventoryRecord(name="shared-lib", project="proj-alpha"),
+            InventoryRecord(name="shared-lib", project="proj-beta"),
+        ]
+
+        with caplog.at_level(logging.WARNING):
+            resolved = resolve_pipeline_projects(records, repositories)
+
+        assert resolved[0].project == ""
+        assert resolved[0].repository_association == "shared-lib"
+        warnings = [
+            r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+        ]
+        assert len(warnings) == 1
+        assert "Shared/shared-lib-ci" in warnings[0]
+        assert "shared-lib" in warnings[0]
+        assert "proj-alpha" in warnings[0]
+        assert "proj-beta" in warnings[0]
+
+    def test_given_case_only_duplicate_projects_in_inventario_when_resolving_then_treats_as_unambiguous(
+        self,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from gh_migration_inventory_manager.inventory import (
+            InventoryRecord,
+            resolve_pipeline_projects,
+        )
+
+        records = [
+            PipelineRecord(
+                workflow_id="Core/auth-ci",
+                repository="auth-service",
+                repository_association="auth-service",
+            )
+        ]
+        repositories = [
+            InventoryRecord(name="auth-service", project="Core"),
+            InventoryRecord(name="auth-service", project="core"),
+        ]
+
+        with caplog.at_level(logging.WARNING):
+            resolved = resolve_pipeline_projects(records, repositories)
+
+        assert resolved[0].project == "Core"
+        assert resolved[0].repository_association == "Core/auth-service"
+        assert not [r for r in caplog.records if r.levelno == logging.WARNING]
+
+    def test_given_standalone_pipeline_without_repository_when_resolving_then_leaves_blank_and_warns(
+        self,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from gh_migration_inventory_manager.inventory import (
+            InventoryRecord,
+            resolve_pipeline_projects,
+        )
+
+        records = [
+            PipelineRecord(
+                workflow_id="Infraestrutura/nightly-cleanup",
+                repository="",
+                repository_association="",
+                project="",
+            )
+        ]
+        repositories = [InventoryRecord(name="other-repo", project="core")]
+
+        with caplog.at_level(logging.WARNING):
+            resolved = resolve_pipeline_projects(records, repositories)
+
+        assert resolved[0].project == ""
+        assert resolved[0].repository_association == ""
+        warnings = [
+            r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+        ]
+        assert len(warnings) == 1
+        assert "Infraestrutura/nightly-cleanup" in warnings[0]
+
+    def test_given_none_inputs_when_resolving_pipeline_projects_then_raises_value_error(
+        self,
+    ) -> None:
+        from gh_migration_inventory_manager.inventory import resolve_pipeline_projects
+
+        with pytest.raises(ValueError, match="Pipeline records collection"):
+            resolve_pipeline_projects(None, [])  # type: ignore[arg-type]
+
+        with pytest.raises(ValueError, match="Repositories collection"):
+            resolve_pipeline_projects([], None)  # type: ignore[arg-type]

@@ -500,11 +500,11 @@ class TestJenkinsPipelineScraper:
         assert len(pipelines) == 1
         pipe = pipelines[0]
         assert pipe.pipeline_type == PipelineType.MULTIBRANCH
-        assert pipe.project == "acme-corp"
+        assert pipe.project == ""
         assert pipe.file_path == "Jenkinsfile.prod"
         assert pipe.repository is not None
         assert pipe.repository.name == "orders-service"
-        assert pipe.repository.project == "acme-corp"
+        assert pipe.repository.project is None
         assert pipe.repository.url == "https://github.com/acme-corp/orders-service"
 
     def test_given_multibranch_job_with_git_config_xml_when_scraping_then_extracts_remote_repo_and_script_path(
@@ -548,11 +548,11 @@ class TestJenkinsPipelineScraper:
         assert len(pipelines) == 1
         pipe = pipelines[0]
         assert pipe.pipeline_type == PipelineType.MULTIBRANCH
-        assert pipe.project == "platform"
+        assert pipe.project == ""
         assert pipe.file_path == "ci/Jenkinsfile"
         assert pipe.repository is not None
         assert pipe.repository.name == "auth-gateway"
-        assert pipe.repository.project == "platform"
+        assert pipe.repository.project is None
         assert pipe.repository.url == "git@github.com:platform/auth-gateway.git"
 
     def test_given_multibranch_job_with_svn_config_xml_when_scraping_then_extracts_remote_base_and_script_path(
@@ -703,7 +703,7 @@ class TestJenkinsPipelineScraper:
         assert pipe.branch == "main"
         assert pipe.repository is not None
         assert pipe.repository.name == "deploy-scripts"
-        assert pipe.repository.project == "ops"
+        assert pipe.repository.project is None
         assert pipe.repository.url == "https://github.com/ops/deploy-scripts.git"
 
     def test_given_multiple_leaf_jobs_and_max_workers_when_scraping_then_fetches_config_xml_concurrently_and_preserves_order(
@@ -787,9 +787,10 @@ class TestJenkinsPipelineScraper:
         pipe = pipelines[0]
         assert pipe.pipeline_type == PipelineType.MULTIBRANCH
         assert pipe.file_path == "pipelines/Jenkinsfile"
-        assert pipe.project == "fallback-org"
+        assert pipe.project == ""
         assert pipe.repository is not None
         assert pipe.repository.name == "fallback-repo"
+        assert pipe.repository.project is None
         assert pipe.repository.url == "https://github.com/fallback-org/fallback-repo"
 
     def test_given_multibranch_job_when_config_xml_is_malformed_then_falls_back_to_tree_api_sources(
@@ -825,7 +826,7 @@ class TestJenkinsPipelineScraper:
         assert len(pipelines) == 1
         pipe = pipelines[0]
         assert pipe.repository is not None
-        assert pipe.repository.project == "team"
+        assert pipe.repository.project is None
         assert pipe.repository.name == "resilient-app"
         assert pipe.repository.url == "https://github.com/team/resilient-app.git"
 
@@ -862,7 +863,7 @@ class TestJenkinsPipelineScraper:
         assert len(pipelines) == 1
         pipe = pipelines[0]
         assert pipe.repository is not None
-        assert pipe.repository.project == "team"
+        assert pipe.repository.project is None
         assert pipe.repository.name == "backup-app"
         assert pipe.repository.url == "https://github.com/team/backup-app.git"
 
@@ -1571,9 +1572,21 @@ class TestJenkinsPipelineScraper:
             ),
             pytest.param(
                 "https://github.com/my-org/checkout-api.git",
-                "my-org",
+                None,
                 "checkout-api",
                 id="github-https",
+            ),
+            pytest.param(
+                "git@github.com:naturapay/terraform-module-sqs-amz.git",
+                None,
+                "terraform-module-sqs-amz",
+                id="github-ssh",
+            ),
+            pytest.param(
+                "https://ssh.github.com/naturapay/billing-api.git",
+                None,
+                "billing-api",
+                id="github-subdomain",
             ),
             pytest.param(
                 "https://gitlab.com/group/subgroup/deep-team/microservice.git",
@@ -1760,10 +1773,10 @@ class TestJenkinsPipelineScraper:
 
         assert len(pipelines) == 1
         pipe = pipelines[0]
-        assert pipe.project == "retail-org"
+        assert pipe.project == ""
         assert pipe.repository is not None
         assert pipe.repository.name == "inventory-api"
-        assert pipe.repository.project == "retail-org"
+        assert pipe.repository.project is None
         assert pipe.branch == "release-2.0"
         assert pipe.repository.default_branch == "release-2.0"
 
@@ -1914,8 +1927,47 @@ class TestJenkinsPipelineScraper:
         assert pipe.branch == "release/v1"
         assert pipe.repository is not None
         assert pipe.repository.name == "payment-service"
-        assert pipe.repository.project == "finance"
+        assert pipe.repository.project is None
         assert pipe.repository.url == "https://github.com/finance/payment-service.git"
+
+    def test_given_standalone_job_inside_jenkins_folder_when_scraping_then_leaves_project_blank(
+        self,
+    ) -> None:
+        transport = FakeJenkinsTransport(
+            json_payloads={
+                "": {
+                    "jobs": [
+                        {
+                            "name": "Infraestrutura",
+                            "url": "http://jenkins:8080/job/Infraestrutura/",
+                            "_class": "com.cloudbees.hudson.plugins.folder.Folder",
+                        }
+                    ]
+                },
+                "Infraestrutura": {
+                    "jobs": [
+                        {
+                            "name": "nightly-cleanup",
+                            "url": "http://jenkins:8080/job/Infraestrutura/job/nightly-cleanup/",
+                            "_class": "org.jenkinsci.plugins.workflow.job.WorkflowJob",
+                            "definition": {
+                                "_class": "org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition",
+                                "script": "node { sh 'echo cleanup' }",
+                            },
+                        }
+                    ]
+                },
+            }
+        )
+
+        scraper = JenkinsPipelineScraper(client=transport)
+        pipelines = scraper.scrape()
+
+        assert len(pipelines) == 1
+        pipe = pipelines[0]
+        assert pipe.full_path == "Infraestrutura/nightly-cleanup"
+        assert pipe.repository is None
+        assert pipe.project == ""
 
     def test_given_workflow_job_without_definition_when_config_xml_has_svn_scm_then_resolves_svn_repository(
         self,

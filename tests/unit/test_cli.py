@@ -1390,3 +1390,160 @@ def test_given_bitbucket_cloud_teams_args_and_mock_services_when_running_cli_the
 
     mock_team_inv.sync_records.assert_called_once()
     assert result == 1
+
+
+def test_given_jenkins_scrape_and_populated_inventario_when_running_cli_then_resolves_projects_once_and_warns_unmatched(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test run_cli loads Inventario once during scrape jenkins and resolves workflow projects."""
+    import logging
+
+    from gh_migration_inventory_manager.inventory import PipelineRecord
+    from gh_migration_inventory_manager.jenkins_scrap import JenkinsPipelineScraper
+    from gh_migration_inventory_manager.scrap import Pipeline, PipelineType
+
+    mock_scraper = MagicMock(spec=JenkinsPipelineScraper)
+    mock_scraper.scraper_type = "pipeline"
+    mock_scraper.scrape.return_value = [
+        Pipeline(
+            name="terraform-module-sqs-amz",
+            platform="jenkins",
+            full_path="Terraform-Modules/terraform-module-sqs-amz",
+            url="http://jenkins:8080/job/Terraform-Modules/job/terraform-module-sqs-amz",
+            pipeline_type=PipelineType.DECLARATIVE,
+            repository=Repository(
+                name="terraform-module-sqs-amz",
+                project=None,
+                url="https://github.com/naturapay/terraform-module-sqs-amz.git",
+            ),
+        ),
+        Pipeline(
+            name="unmatched-app",
+            platform="jenkins",
+            full_path="Apps/unmatched-app",
+            url="http://jenkins:8080/job/Apps/job/unmatched-app",
+            pipeline_type=PipelineType.DECLARATIVE,
+            repository=Repository(
+                name="unmatched-app",
+                project=None,
+                url="https://github.com/naturapay/unmatched-app.git",
+            ),
+        ),
+        Pipeline(
+            name="nightly-cleanup",
+            platform="jenkins",
+            full_path="Infraestrutura/nightly-cleanup",
+            url="http://jenkins:8080/job/Infraestrutura/job/nightly-cleanup",
+            pipeline_type=PipelineType.SCRIPTED,
+            repository=None,
+        ),
+    ]
+
+    mock_repo_inv = MagicMock(spec=Inventory)
+    mock_repo_inv.get_all_repositories.return_value = [
+        InventoryRecord(
+            name="terraform-module-sqs-amz",
+            project="terraform-project",
+        )
+    ]
+
+    captured_records: list[PipelineRecord] = []
+
+    def _capture_sync(records: list[PipelineRecord]) -> list[PipelineRecord]:
+        captured_records.extend(records)
+        return records
+
+    mock_p_inv = MagicMock()
+    mock_p_inv.sync_records.side_effect = _capture_sync
+
+    parser = build_parser()
+    args = parser.parse_args(["scrape", "jenkins", "--url", "http://jenkins:8080"])
+
+    with (
+        patch(
+            "gh_migration_inventory_manager.jenkins_scrap.JenkinsScraperProvider.create_scraper",
+            return_value=mock_scraper,
+        ),
+        caplog.at_level(logging.WARNING),
+    ):
+        out = io.StringIO()
+        result = run_cli(
+            args,
+            inventory=mock_repo_inv,
+            pipeline_inventory=mock_p_inv,
+            out_stream=out,
+        )
+
+    assert result == 3
+    mock_repo_inv.get_all_repositories.assert_called_once()
+    assert len(captured_records) == 3
+
+    by_id = {r.workflow_id: r for r in captured_records}
+    assert (
+        by_id["Terraform-Modules/terraform-module-sqs-amz"].project
+        == "terraform-project"
+    )
+    assert (
+        by_id["Terraform-Modules/terraform-module-sqs-amz"].repository_association
+        == "terraform-project/terraform-module-sqs-amz"
+    )
+    assert by_id["Apps/unmatched-app"].project == ""
+    assert by_id["Infraestrutura/nightly-cleanup"].project == ""
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(
+        "Apps/unmatched-app" in msg and "unmatched-app" in msg for msg in warnings
+    )
+    assert any("Infraestrutura/nightly-cleanup" in msg for msg in warnings)
+
+
+def test_given_jenkins_scrape_when_inventario_not_found_then_reports_error_and_returns_none(
+    tmp_path: Any,
+) -> None:
+    """Test run_cli reports InventoryNotFoundError cleanly when Inventario lookup fails."""
+    from gh_migration_inventory_manager.jenkins_scrap import JenkinsPipelineScraper
+    from gh_migration_inventory_manager.scrap import Pipeline
+
+    creds_file = tmp_path / "creds.json"
+    creds_file.write_text('{"type": "service_account"}')
+
+    mock_scraper = MagicMock(spec=JenkinsPipelineScraper)
+    mock_scraper.scraper_type = "pipeline"
+    mock_scraper.scrape.return_value = [
+        Pipeline(
+            name="api-ci",
+            platform="jenkins",
+            full_path="api-ci",
+            url="http://jenkins:8080/job/api-ci",
+        )
+    ]
+
+    parser = build_parser()
+    args = parser.parse_args(
+        [
+            "scrape",
+            "jenkins",
+            "--url",
+            "http://jenkins:8080",
+            "--spreadsheet-id",
+            "missing-sheet-id",
+            "--credentials-path",
+            str(creds_file),
+        ]
+    )
+
+    err = io.StringIO()
+    with (
+        patch(
+            "gh_migration_inventory_manager.jenkins_scrap.JenkinsScraperProvider.create_scraper",
+            return_value=mock_scraper,
+        ),
+        patch("gh_migration_inventory_manager.cli.Inventory") as mock_inv_cls,
+    ):
+        mock_inv_cls.return_value.get_all_repositories.side_effect = (
+            InventoryNotFoundError("Inventory not found: 'missing-sheet-id'.")
+        )
+        result = run_cli(args, err_stream=err)
+
+    assert result is None
+    assert "Inventory not found" in err.getvalue()

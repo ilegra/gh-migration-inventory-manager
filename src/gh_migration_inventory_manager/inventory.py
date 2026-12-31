@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field, replace
@@ -1095,6 +1096,81 @@ class PipelineInventory(_CacheableInventoryMixin):
             len(diff.unchanged),
         )
         return synced
+
+
+def resolve_pipeline_projects(
+    records: Iterable[PipelineRecord],
+    repositories: Iterable[InventoryRecord],
+) -> list[PipelineRecord]:
+    """Resolve ``project`` on pipeline records from the Inventario repository map.
+
+    For each pipeline record:
+    - Standalone jobs without an associated SCM ``repository`` keep ``project=""``
+      and emit a ``WARNING`` log.
+    - Jobs with an associated ``repository`` always resolve ``project`` from
+      ``repositories``:
+        - If a single unambiguous non-empty project matches, set ``project``
+          and update ``repository_association`` to ``<project>/<repository>``.
+        - If no project matches (missing repository or blank project) or
+          multiple distinct projects match (ambiguous), set ``project=""``,
+          keep ``repository_association`` as ``<repository>``, and emit a
+          ``WARNING`` log.
+    """
+    if records is None:
+        raise ValueError("Pipeline records collection cannot be None.")
+    if repositories is None:
+        raise ValueError("Repositories collection cannot be None.")
+
+    repo_to_projects: dict[str, dict[str, str]] = {}
+    for repo in repositories:
+        repo_name = (repo.name or "").strip()
+        repo_proj = (repo.project or "").strip()
+        if not repo_name or not repo_proj:
+            continue
+        proj_map = repo_to_projects.setdefault(repo_name.lower(), {})
+        proj_map.setdefault(repo_proj.lower(), repo_proj)
+
+    resolved: list[PipelineRecord] = []
+    for record in records:
+        repo_name = (record.repository or "").strip()
+        if not repo_name:
+            record.project = ""
+            record.repository_association = ""
+            logger.warning(
+                "Could not resolve project for workflow '%s': "
+                "no SCM repository associated.",
+                record.workflow_id,
+            )
+            resolved.append(record)
+            continue
+
+        projects = repo_to_projects.get(repo_name.lower(), {})
+        if len(projects) == 1:
+            matched_project = next(iter(projects.values()))
+            record.project = matched_project
+            record.repository_association = f"{matched_project}/{repo_name}"
+        elif len(projects) > 1:
+            record.project = ""
+            record.repository_association = repo_name
+            logger.warning(
+                "Could not resolve project for workflow '%s' (repository='%s'): "
+                "ambiguous match across multiple projects in Inventario (%s).",
+                record.workflow_id,
+                repo_name,
+                ", ".join(sorted(projects.values())),
+            )
+        else:
+            record.project = ""
+            record.repository_association = repo_name
+            logger.warning(
+                "Could not resolve project for workflow '%s' (repository='%s'): "
+                "repository not found with a project in Inventario.",
+                record.workflow_id,
+                repo_name,
+            )
+        resolved.append(record)
+
+    return resolved
 
 
 class TeamInventory(_CacheableInventoryMixin):

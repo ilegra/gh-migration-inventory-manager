@@ -31,6 +31,7 @@ from gh_migration_inventory_manager.scrap import (
     TokenAuthenticator,
     default_scraper_registry,
     is_bitbucket_cloud_host,
+    is_github_host,
 )
 
 logger = logging.getLogger(__name__)
@@ -338,6 +339,14 @@ def _is_bitbucket_cloud_url(url: str) -> bool:
     return is_bitbucket_cloud_host(host)
 
 
+def _is_github_url(url: str) -> bool:
+    clean_url = str(url or "").strip()
+    if not clean_url:
+        return False
+    host, _ = _split_scm_url(clean_url)
+    return is_github_host(host)
+
+
 _SOURCE_XML_FIELDS = (
     "serverUrl",
     "repoOwner",
@@ -555,7 +564,7 @@ class JenkinsPipelineScraper(PipelineScraper):
             project_slug = "/".join(segments[:-1])
             return project_slug, repo_slug
 
-        if is_bitbucket_cloud_host(host):
+        if is_bitbucket_cloud_host(host) or is_github_host(host):
             return None, repo_slug
 
         project_slug = segments[-2]
@@ -617,17 +626,28 @@ class JenkinsPipelineScraper(PipelineScraper):
             is_bb_cloud = _is_bitbucket_cloud_url(
                 clean_remote
             ) or _is_bitbucket_cloud_url(server_url)
+            source_class = str(source.get("_class") or "").lower()
+            is_github = (
+                _is_github_url(clean_remote)
+                or _is_github_url(server_url)
+                or "github" in source_class
+            )
+            ignore_owner_as_project = is_bb_cloud or is_github
 
             raw_project_key = source.get("projectKey")
             raw_proj = raw_project_key or source.get("repoOwner")
             raw_owner = str(raw_proj).strip() if raw_proj else None
-            project = None if (is_bb_cloud and not raw_project_key) else raw_owner
+            project = (
+                None if (ignore_owner_as_project and not raw_project_key) else raw_owner
+            )
             raw_repo = source.get("repositorySlug") or source.get("repository")
             repo_name = str(raw_repo or "").strip()
 
-            if clean_remote and ((not project and not is_bb_cloud) or not repo_name):
+            if clean_remote and (
+                (not project and not ignore_owner_as_project) or not repo_name
+            ):
                 parsed_proj, parsed_repo = self.parse_scm_url(clean_remote)
-                if not project and not is_bb_cloud:
+                if not project and not ignore_owner_as_project:
                     project = parsed_proj
                 if not repo_name:
                     repo_name = parsed_repo
@@ -945,8 +965,6 @@ class JenkinsPipelineScraper(PipelineScraper):
                 if repository is not None
                 else ""
             )
-            if not project and repository is None and "/" in full_path:
-                project = full_path.split("/", 1)[0].strip()
 
             pipe = Pipeline(
                 name=name,
